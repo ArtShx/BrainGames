@@ -3,7 +3,6 @@ package com.example.braingames.core
 enum class GameType {
     Memory,
     SimonSays,
-    Math,
     Queens,
     Zip,
     Tango;
@@ -12,7 +11,6 @@ enum class GameType {
         return when (this) {
             Memory -> true
             SimonSays -> true
-            Math -> true
             else -> false
         }
     }
