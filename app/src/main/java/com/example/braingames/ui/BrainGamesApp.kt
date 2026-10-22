@@ -222,6 +222,7 @@ fun GameScreen(
                         configSide = viewModel.getConfigSide(),
                         configBombs = viewModel.getConfigBombs(),
                         maxBombsFor = viewModel::getMaxBombsFor,
+                        selectedEndpoint = viewModel.getSelectedEndpoint(),
                         onStart = viewModel::startGame,
                         onCellTap = viewModel::onCellTap,
                         onPreviewFinished = viewModel::onPerilousPreviewFinished,

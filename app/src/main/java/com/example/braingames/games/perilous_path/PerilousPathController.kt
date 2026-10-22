@@ -67,8 +67,7 @@ class PerilousPathController(
 
         phase = PerilousPhase.Playing
         path.clear()
-        path.add(level.start)
-        statusText = "Your turn"
+        statusText = "Tap either highlighted cell to begin."
 
         return current.copy(
             boardState = engine.createBoard(level, phase, path, revealBombs = false),
@@ -90,15 +89,31 @@ class PerilousPathController(
         }
 
         val coord = BoardCoordinate(row, col)
+        val isEndpoint = coord == level.start || coord == level.end
 
-        if (coord == level.start) {
-            path.clear()
-            path.add(level.start)
-            statusText = "Path cleared. Redraw from S."
-            return current.copy(
-                boardState = engine.createBoard(level, phase, path, revealBombs = false),
-                gameResult = GameResult.InProgress
-            )
+        if (isEndpoint) {
+            if (path.isEmpty()) {
+                path.add(coord)
+                statusText = "Connect this cell to the other endpoint."
+                return current.copy(
+                    boardState = engine.createBoard(level, phase, path, revealBombs = false),
+                    gameResult = GameResult.InProgress
+                )
+            }
+
+            if (coord == path.first()) {
+                path.clear()
+                statusText = "Path cleared. Tap either endpoint to start again."
+                return current.copy(
+                    boardState = engine.createBoard(level, phase, path, revealBombs = false),
+                    gameResult = GameResult.InProgress
+                )
+            }
+            // Otherwise this endpoint is the target; the normal draw rules below apply.
+        }
+
+        if (path.isEmpty()) {
+            return current.copy(earlyReturn = true)
         }
 
         if (coord in path) {
@@ -114,8 +129,9 @@ class PerilousPathController(
 
         path.add(coord)
         val nextMoveCount = current.moveCount + 1
+        val target = if (path.first() == level.start) level.end else level.start
 
-        if (coord != level.end) {
+        if (coord != target) {
             return current.copy(
                 boardState = engine.createBoard(level, phase, path, revealBombs = false),
                 moveCount = nextMoveCount,

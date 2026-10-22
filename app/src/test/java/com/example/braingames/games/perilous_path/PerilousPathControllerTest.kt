@@ -39,7 +39,7 @@ class PerilousPathControllerTest {
     }
 
     @Test
-    fun previewFinished_entersPlayingAndSeedsStart() {
+    fun previewFinished_entersPlayingWithEmptyPath() {
         val controller = PerilousPathController(engine, Random(2))
         val snapshot = controller.startGame(side = 4, bombs = 2)
 
@@ -49,9 +49,55 @@ class PerilousPathControllerTest {
         level!!
 
         assertEquals(PerilousPhase.Playing, controller.getPhase())
-        assertEquals(listOf(level.start), controller.getPath())
+        assertTrue(controller.getPath().isEmpty())
         assertEquals("S", playing.boardState.cellAt(level.start.row, level.start.col).value)
         assertEquals("E", playing.boardState.cellAt(level.end.row, level.end.col).value)
+    }
+
+    @Test
+    fun eitherEndpoint_canStartThePath() {
+        val controller = PerilousPathController(engine, Random(2))
+        var snapshot = controller.startGame(side = 4, bombs = 2)
+        snapshot = controller.onPreviewFinished(snapshot)
+        val level = controller.getLevel()!!
+
+        snapshot = controller.onCellTap(snapshot, level.end.row, level.end.col)
+
+        assertEquals(listOf(level.end), controller.getPath())
+        assertEquals(0, snapshot.moveCount)
+        assertEquals(PerilousPhase.Playing, controller.getPhase())
+    }
+
+    @Test
+    fun pathStartedAtEnd_completesAtStart() {
+        val controller = PerilousPathController(engine, Random(16))
+        var snapshot = controller.startGame(side = 4, bombs = 4)
+        snapshot = controller.onPreviewFinished(snapshot)
+        val level = controller.getLevel()!!
+        snapshot = controller.onCellTap(snapshot, level.end.row, level.end.col)
+
+        val reversedPath = safePath(level).reversed()
+        snapshot = tapPath(controller, snapshot, reversedPath)
+
+        assertEquals(PerilousPhase.LevelClear, controller.getPhase())
+        assertEquals(1, controller.getClearedLevels())
+    }
+
+    @Test
+    fun nonEndpointTapWhilePathIsEmpty_isIgnored() {
+        val controller = PerilousPathController(engine, Random(17))
+        var snapshot = controller.startGame(side = 4, bombs = 2)
+        snapshot = controller.onPreviewFinished(snapshot)
+        val level = controller.getLevel()!!
+        val nonEndpoint = (0 until level.side).flatMap { row ->
+            (0 until level.side).map { col -> BoardCoordinate(row, col) }
+        }.first { it != level.start && it != level.end }
+
+        snapshot = controller.onCellTap(snapshot, nonEndpoint.row, nonEndpoint.col)
+
+        assertTrue(snapshot.earlyReturn)
+        assertTrue(controller.getPath().isEmpty())
+        assertEquals(0, snapshot.moveCount)
     }
 
     @Test
@@ -183,6 +229,8 @@ class PerilousPathControllerTest {
             snapshot = tapPath(controller, snapshot, crossing!!)
             if (controller.getLives() > 0) {
                 snapshot = controller.onPreviewFinished(snapshot)
+                val newLevel = controller.getLevel()!!
+                snapshot = controller.onCellTap(snapshot, newLevel.start.row, newLevel.start.col)
             }
         }
 
@@ -218,6 +266,12 @@ class PerilousPathControllerTest {
         repeat(engine.maxRound) {
             if (controller.getPhase() == PerilousPhase.Preview) {
                 snapshot = controller.onPreviewFinished(snapshot)
+                val previewLevel = controller.getLevel()!!
+                snapshot = controller.onCellTap(
+                    snapshot,
+                    previewLevel.start.row,
+                    previewLevel.start.col
+                )
             }
             val level = controller.getLevel()!!
             snapshot = tapPath(controller, snapshot, safePath(level))
@@ -231,7 +285,7 @@ class PerilousPathControllerTest {
     }
 
     @Test
-    fun tappingStart_resetsPathForFree() {
+    fun tappingOriginEndpoint_clearsPathForFree() {
         val controller = PerilousPathController(engine, Random(13))
         var snapshot = startPlaying(controller)
         val level = controller.getLevel()!!
@@ -241,17 +295,20 @@ class PerilousPathControllerTest {
 
         snapshot = controller.onCellTap(snapshot, level.start.row, level.start.col)
 
-        assertEquals(listOf(level.start), controller.getPath())
+        assertTrue(controller.getPath().isEmpty())
         assertEquals(moveCount, snapshot.moveCount)
         assertEquals(engine.initialLives, controller.getLives())
         assertEquals(PerilousPhase.Playing, controller.getPhase())
+
+        // After clearing, the player may start again from either endpoint.
+        snapshot = controller.onCellTap(snapshot, level.end.row, level.end.col)
+        assertEquals(listOf(level.end), controller.getPath())
     }
 
     @Test
     fun highScore_reflectsConfigurationAndClearedLevels() {
         val controller = PerilousPathController(engine, Random(14))
-        val snapshot = controller.startGame(side = 6, bombs = 9)
-        val playing = controller.onPreviewFinished(snapshot)
+        val playing = startPlaying(controller, side = 6, bombs = 9)
         tapPath(controller, playing, safePath(controller.getLevel()!!))
 
         val highScore = controller.getHighScore()
@@ -283,7 +340,8 @@ class PerilousPathControllerTest {
     ): GameSnapshot {
         var snapshot = controller.startGame(side, bombs)
         snapshot = controller.onPreviewFinished(snapshot)
-        return snapshot
+        val origin = controller.getLevel()!!.start
+        return controller.onCellTap(snapshot, origin.row, origin.col)
     }
 
     private fun tapPath(

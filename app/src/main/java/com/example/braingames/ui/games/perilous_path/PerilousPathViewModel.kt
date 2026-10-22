@@ -1,6 +1,7 @@
 package com.example.braingames.ui.games.perilous_path
 
 import android.content.Context
+import com.example.braingames.core.BoardCoordinate
 import com.example.braingames.core.GameRuleEngine
 import com.example.braingames.core.GameSnapshot
 import com.example.braingames.core.GameType
@@ -42,6 +43,8 @@ class PerilousPathViewModel(
         }
         return _snapshot
     }
+
+    fun getSelectedEndpoint(): BoardCoordinate? = controller.getPath().firstOrNull()
 
     fun onPerilousPreviewFinished() {
         _snapshot.value = controller.onPreviewFinished(_snapshot.value)
