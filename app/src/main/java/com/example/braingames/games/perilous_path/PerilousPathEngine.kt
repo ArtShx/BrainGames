@@ -14,6 +14,7 @@ enum class PerilousPhase {
     Setup,
     Preview,
     Playing,
+    Failed,
     LevelClear,
     GameOver,
     Solved
@@ -34,6 +35,7 @@ class PerilousPathEngine : GameRuleEngine {
     val maxRound: Int = 10
     val previewMillis: Long = 2_000L
     val levelClearMillis: Long = 1_000L
+    val failureMillis: Long = 1_500L
 
     fun maxBombsFor(side: Int): Int = max(1, side * side / 4)
 

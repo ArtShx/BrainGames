@@ -141,7 +141,6 @@ class PerilousPathController(
 
         if (path.any { it in level.bombs }) {
             lives -= 1
-            path.clear()
 
             if (lives <= 0) {
                 gameOver = true
@@ -155,13 +154,10 @@ class PerilousPathController(
                 )
             }
 
-            val config = requireNotNull(config) { "Game has no configuration" }
-            val newLevel = engine.generateLevel(config.side, config.bombs, random)
-            this.level = newLevel
-            phase = PerilousPhase.Preview
-            statusText = "Path crossed a bomb! Lives left: $lives. New level."
+            phase = PerilousPhase.Failed
+            statusText = "Path crossed a bomb! Lives left: $lives."
             return current.copy(
-                boardState = engine.createBoard(newLevel, phase, path, revealBombs = true),
+                boardState = engine.createBoard(level, phase, path, revealBombs = true),
                 moveCount = nextMoveCount,
                 gameResult = GameResult.InProgress,
                 isMistake = true
@@ -172,8 +168,24 @@ class PerilousPathController(
         phase = PerilousPhase.LevelClear
         statusText = "Level cleared!"
         return current.copy(
-            boardState = engine.createBoard(level, phase, path, revealBombs = false),
+            boardState = engine.createBoard(level, phase, path, revealBombs = true),
             moveCount = nextMoveCount,
+            gameResult = GameResult.InProgress
+        )
+    }
+
+    fun onFailureFinished(current: GameSnapshot): GameSnapshot {
+        if (phase != PerilousPhase.Failed) return current
+
+        val config = requireNotNull(config) { "Game has no configuration" }
+        val newLevel = engine.generateLevel(config.side, config.bombs, random)
+        level = newLevel
+        path.clear()
+        phase = PerilousPhase.Preview
+        statusText = "Memorize the bombs..."
+
+        return current.copy(
+            boardState = engine.createBoard(newLevel, phase, path, revealBombs = true),
             gameResult = GameResult.InProgress
         )
     }
@@ -232,6 +244,7 @@ class PerilousPathController(
     fun isPreviewActive(): Boolean = phase == PerilousPhase.Preview
     fun getPreviewMillis(): Long = engine.previewMillis
     fun getLevelClearMillis(): Long = engine.levelClearMillis
+    fun getFailureMillis(): Long = engine.failureMillis
     fun getMaxRound(): Int = engine.maxRound
 
     private fun areAdjacent(a: BoardCoordinate, b: BoardCoordinate): Boolean =

@@ -55,6 +55,7 @@ fun PerilousPathBoard(
     statusText: String,
     previewMillis: Long,
     levelClearMillis: Long,
+    failureMillis: Long,
     configSide: Int,
     configBombs: Int,
     maxBombsFor: (Int) -> Int,
@@ -62,6 +63,7 @@ fun PerilousPathBoard(
     onStart: (Int, Int) -> Unit,
     onCellTap: (Int, Int) -> Unit,
     onPreviewFinished: () -> Unit,
+    onFailureFinished: () -> Unit,
     onLevelClearFinished: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PerilousPathViewModel,
@@ -71,6 +73,10 @@ fun PerilousPathBoard(
             PerilousPhase.Preview -> {
                 delay(previewMillis)
                 onPreviewFinished()
+            }
+            PerilousPhase.Failed -> {
+                delay(failureMillis)
+                onFailureFinished()
             }
             PerilousPhase.LevelClear -> {
                 delay(levelClearMillis)
@@ -379,6 +385,7 @@ private fun phaseLabel(phase: PerilousPhase): String = when (phase) {
     PerilousPhase.Setup -> ""
     PerilousPhase.Preview -> "Memorize the bombs..."
     PerilousPhase.Playing -> "Your turn"
+    PerilousPhase.Failed -> "Bomb hit!"
     PerilousPhase.LevelClear -> "Level cleared!"
     PerilousPhase.GameOver -> "Game over"
     PerilousPhase.Solved -> "Solved!"

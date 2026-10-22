@@ -219,6 +219,7 @@ fun GameScreen(
                         statusText = viewModel.getPerilousStatusText(),
                         previewMillis = viewModel.getPreviewMillis(),
                         levelClearMillis = viewModel.getLevelClearMillis(),
+                        failureMillis = viewModel.getFailureMillis(),
                         configSide = viewModel.getConfigSide(),
                         configBombs = viewModel.getConfigBombs(),
                         maxBombsFor = viewModel::getMaxBombsFor,
@@ -226,6 +227,7 @@ fun GameScreen(
                         onStart = viewModel::startGame,
                         onCellTap = viewModel::onCellTap,
                         onPreviewFinished = viewModel::onPerilousPreviewFinished,
+                        onFailureFinished = viewModel::onPerilousFailureFinished,
                         onLevelClearFinished = viewModel::onPerilousLevelClearFinished,
                         viewModel = viewModel
                     )

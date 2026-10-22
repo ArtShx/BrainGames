@@ -64,7 +64,8 @@ Setup
                  │                                                           │
                  ├─ connect endpoints, clean, rounds left ─► LevelClear ─(1s)─► Preview (next)
                  ├─ connect endpoints, clean, round 10 ────► Solved
-                 ├─ connect endpoints, crosses bomb, lives left ─► Preview (NEW level, same config)
+                 ├─ connect endpoints, crosses bomb, lives left ─► Failed ─(1.5s, bombs
+                 │                                                    revealed)─► Preview (NEW level)
                  └─ connect endpoints, crosses bomb, lives = 0 ──► GameOver ─► Play Again ─► Setup
 ```
 
@@ -76,9 +77,10 @@ Notes:
   meaning. A plain tap is simply a drag that never left its starting cell.
 - Tapping a bomb cell while drawing simply extends the (hidden) path. Nothing happens until the
   two endpoints are connected.
-- A failed end-check discards the level. A **new** level (new bombs and endpoints) is generated
-  with the same side/bomb count and receives its normal first 2s preview. The old layout is
-  never reused or re-previewed.
+- A failed end-check freezes the board in `Failed` for 1.5s with bombs (and the drawn path)
+  revealed, so the player can see which bomb was crossed. A **new** level (new bombs and
+  endpoints) is then generated with the same side/bomb count and receives its normal first 2s
+  preview. The old layout is never reused or re-previewed.
 
 Phases (`enum class PerilousPhase`):
 
@@ -87,7 +89,8 @@ Phases (`enum class PerilousPhase`):
 | `Setup` | config only | — | — | stopped |
 | `Preview` | ignored | yes | no | running |
 | `Playing` | enabled | no | yes | running |
-| `LevelClear` | ignored | no | yes (full path) | running |
+| `Failed` | ignored | yes (reveal) | yes (full path) | running |
+| `LevelClear` | ignored | yes (reveal) | yes (full path) | running |
 | `GameOver` | ignored | yes (reveal) | yes | stopped |
 | `Solved` | ignored | yes (reveal) | yes | stopped |
 
@@ -97,11 +100,13 @@ Transitions are driven by explicit controller calls:
 - `onPreviewFinished()` → `Playing`
 - `onCellTap(r, c)` → starts the path on either endpoint, stays `Playing` while drawing
   (including over bomb cells), moves to `LevelClear` when a clean path connects the two
-  endpoints, or stays `Playing`/goes `GameOver` when a completed path crosses a bomb and costs
-  the last life
+  endpoints (revealing the bombs for the clear state), moves to `Failed` when a completed path
+  crosses a bomb and lives remain (bombs and the failed path revealed), or goes `GameOver` when
+  it costs the last life
+- `onFailureFinished()` → `Preview` of a **new** level with the same configuration
 - `onLevelClearFinished()` → `Preview` of next level, or `Solved` after the final level
 
-Preview and LevelClear durations are scheduled by the UI with a `LaunchedEffect` +
+Preview, Failed, and LevelClear durations are scheduled by the UI with a `LaunchedEffect` +
 `delay(...)`, matching the existing Memory/Simon pattern. The controller stays coroutine-free
 and unit-testable.
 
@@ -277,6 +282,7 @@ fun initialBoard(): BoardState                     // empty board for Setup
 fun startGame(side: Int, bombs: Int): GameSnapshot // Setup -> Preview
 fun onPreviewFinished(current): GameSnapshot       // Preview -> Playing
 fun onCellTap(current, row, col): GameSnapshot
+fun onFailureFinished(current): GameSnapshot       // Failed -> new Preview (same config)
 fun onLevelClearFinished(current): GameSnapshot    // LevelClear -> next Preview / Solved
 override fun reset(): GameSnapshot                 // any -> Setup (keeps config as defaults)
 override fun getElapsedTime(): Long
@@ -312,15 +318,14 @@ Order of checks:
 9. If the new tail is `target`, the path is complete — validate it against the bombs:
    - If `path.any { it in level.bombs }`:
      - `lives -= 1`
-     - `path = empty`
      - if `lives <= 0`: `gameOver = true`, `phase = GameOver`,
        `statusText = "Game over. You ran out of lives."`,
-       return `InvalidMove("Game over")` with `isMistake = true`
-     - else: **generate a fresh level** with the same `side` and `bombCount`
-       (new bombs, new endpoints); do **not** reuse the old `level`
-     - `phase = Preview` (normal 2s preview of the new layout)
-     - `statusText = "Path crossed a bomb! Lives left: $lives. New level."`
-     - return snapshot with `isMistake = true`, `phase = Preview`
+       return `InvalidMove("Game over")` with `isMistake = true`, board rebuilt with
+       `revealBombs = true` (see §7.5)
+     - else: keep the path and the current level; set `phase = Failed`,
+       `statusText = "Path crossed a bomb! Lives left: $lives."`
+     - return snapshot with `isMistake = true`, `phase = Failed`, board rebuilt with
+       `revealBombs = true` (bombs and the failed path visible)
    - Else (clean path):
      - `clearedLevels = max(clearedLevels, round)`
      - `phase = LevelClear`
@@ -352,17 +357,31 @@ either endpoint, so the player can switch direction. This costs no life and does
 move. All other visited cells are ignored when tapped, and the target endpoint is only valid as
 the final adjacent step.
 
-### 7.5 Failed check behavior (regenerate, never reuse)
+### 7.5 Failed check behavior (reveal, regenerate, never reuse)
 
-When a completed endpoint-to-endpoint path crosses a bomb and lives remain, the old level is
-discarded and a **new** level is generated with the same configuration (`side`, `bombCount`)
-but different bombs and endpoints. The player never retries the same layout.
+When a completed endpoint-to-endpoint path crosses a bomb and lives remain, the controller
+enters `Failed` and **keeps the old level and the completed path**. The board is rebuilt with
+`revealBombs = true`, so every bomb is rendered as `X` (including the crossed one) while the
+rest of the drawn path stays visible. This reveal lasts `engine.failureMillis` (1.5s) and is
+scheduled by the UI; taps are ignored during `Failed`.
 
-Because the new layout has never been seen, it receives the normal 2s `Preview` — this is the
-first preview of that layout, not a re-preview of the old one. The round number does not
-advance on a failed check.
+`onFailureFinished()` then discards the old level, clears the path, and generates a **new**
+level with the same configuration (`side`, `bombCount`) but different bombs and endpoints. The
+player never retries the same layout. Because the new layout has never been seen, it receives
+the normal 2s `Preview` — this is the first preview of that layout, not a re-preview of the old
+one. The round number does not advance on a failed check.
 
-### 7.6 `onLevelClearFinished`
+If the bomb costs the last life, the player goes straight to `GameOver` (which already reveals
+bombs); no `Failed` delay is used.
+
+### 7.6 `onFailureFinished`
+
+- Valid only in `Failed`; otherwise return the snapshot unchanged.
+- Generate a new level with the same config; `path = empty`; `phase = Preview`.
+- `statusText = "Memorize the bombs..."`.
+- Round, lives, and `moveCount` are unchanged.
+
+### 7.7 `onLevelClearFinished`
 
 - If `round >= engine.maxRound` (10): `phase = Solved`; return
   `GameResult.Solved(moveCount = totalMoves, elapsedTimeMillis = getElapsedTime())`.
@@ -370,7 +389,7 @@ advance on a failed check.
   `phase = Preview`.
 - No healing: lives carry over between levels.
 
-### 7.7 `reset`
+### 7.8 `reset`
 
 - Dispose of the current level, path, and lives.
 - Return to `Setup` with the previous config retained as the default selection (if any).
@@ -401,6 +420,7 @@ advance on a failed check.
 | Event | Duration | Owner |
 |-------|----------|-------|
 | Bomb preview | `engine.previewMillis = 2000L` | UI `LaunchedEffect` |
+| Failed-bomb reveal | `engine.failureMillis = 1500L` | UI `LaunchedEffect` |
 | Level-clear pause | `engine.levelClearMillis = 1000L` | UI `LaunchedEffect` |
 | Timer tick | 1 s | existing `BaseGameViewModel` |
 
@@ -474,8 +494,10 @@ HighScore(
 
 ### 11.4 Level clear / game over / solved
 
-- LevelClear: full path visible, status "Level cleared!", taps disabled, auto-advance after
-  1000 ms.
+- Failed: failed path visible, all bombs revealed (`X`, including the crossed bomb), status
+  "Bomb hit!", taps disabled, auto-advance after 1500 ms via `onFailureFinished`.
+- LevelClear: full path visible, all bombs revealed (`X`), status "Level cleared!", taps
+  disabled, auto-advance after 1000 ms.
 - GameOver: all bombs revealed, status "Game over", `Play Again` button (existing
   `viewModel.isGameFinished()` flow).
 - Solved: existing "Solved!" banner and `Play Again` button.
@@ -545,8 +567,10 @@ JVM unit tests (`app/src/test`), deterministic via injected `Random(seed)`:
 11. Drawing over a bomb cell mid-path → no life lost, level not ended, bomb remains hidden.
 12. Connecting the two endpoints with a clean path → phase `LevelClear`.
 13. Connecting the two endpoints with a bomb on the path and lives remaining → lives-1, phase
-    `Preview`, and the new level has different bombs/endpoints (inject a seeded `Random` or a
-    level factory to assert the old layout is not reused).
+    `Failed`, the old level retained, the failed path retained, and every bomb (including the
+    crossed one) rendered as `X`. `onFailureFinished` then enters `Preview` with a new level
+    whose bombs/endpoints differ (inject a seeded `Random` or a level factory to assert the old
+    layout is not reused).
 14. Failed check at 0 lives → `gameOver = true`, phase `GameOver`, no further taps accepted.
 15. `onLevelClearFinished` increments round and returns to `Preview` with a new level of the
     same config.

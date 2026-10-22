@@ -194,10 +194,14 @@ class PerilousPathControllerTest {
         assertEquals(engine.initialLives, controller.getLives())
         assertEquals(1, controller.getClearedLevels())
         assertTrue(snapshot.gameResult is GameResult.InProgress)
+        assertEquals(
+            level.bombs.size,
+            snapshot.boardState.cells.flatten().count { it.value == "X" }
+        )
     }
 
     @Test
-    fun connectionThroughABomb_losesLifeAndGeneratesANewLevel() {
+    fun connectionThroughABomb_revealsBombsThenGeneratesANewLevel() {
         val controller = PerilousPathController(engine, Random(9))
         var snapshot = startPlaying(controller)
         val oldLevel = controller.getLevel()!!
@@ -206,15 +210,24 @@ class PerilousPathControllerTest {
 
         snapshot = tapPath(controller, snapshot, crossing!!)
 
+        assertEquals(engine.initialLives - 1, controller.getLives())
+        assertEquals(PerilousPhase.Failed, controller.getPhase())
+        assertEquals(oldLevel, controller.getLevel())
+        assertTrue(snapshot.isMistake)
+        assertEquals(1, controller.getRound())
+        assertTrue(controller.getPath().any { it in oldLevel.bombs })
+        val revealed = snapshot.boardState.cells.flatten().count { it.value == "X" }
+        assertEquals(oldLevel.bombs.size, revealed)
+
+        snapshot = controller.onFailureFinished(snapshot)
+
         val newLevel = controller.getLevel()
         assertNotNull(newLevel)
         newLevel!!
-        assertEquals(engine.initialLives - 1, controller.getLives())
         assertEquals(PerilousPhase.Preview, controller.getPhase())
-        assertEquals(true, snapshot.isMistake)
-        assertEquals(1, controller.getRound())
         assertNotEquals(oldLevel, newLevel)
         assertTrue(controller.getPath().isEmpty())
+        assertEquals(1, controller.getRound())
     }
 
     @Test
@@ -228,6 +241,8 @@ class PerilousPathControllerTest {
             assertNotNull(crossing)
             snapshot = tapPath(controller, snapshot, crossing!!)
             if (controller.getLives() > 0) {
+                assertEquals(PerilousPhase.Failed, controller.getPhase())
+                snapshot = controller.onFailureFinished(snapshot)
                 snapshot = controller.onPreviewFinished(snapshot)
                 val newLevel = controller.getLevel()!!
                 snapshot = controller.onCellTap(snapshot, newLevel.start.row, newLevel.start.col)
