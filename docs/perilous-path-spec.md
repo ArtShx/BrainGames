@@ -225,18 +225,21 @@ changing the shared `CellState`/`BoardState` contract used by every game.
 either endpoint. `isHighlighted` is set on both endpoints for accessibility/semantics; colors
 are driven by `value` in `PerilousPathBoard`:
 
-| Role | Container color | Icon |
-|------|-----------------|------|
-| Board background (grid lines) | `0xFF0D1421` (dark navy) | — |
-| Bomb | `0xFFB3263F` (deep red) | white close (X) |
-| Start / End (unselected) | `0xFF922354` (dim raspberry) | white star / white pin |
-| Start / End (selected as path origin) | `0xFFFF2F7E` (hot pink accent) | white star / white pin |
-| Path | `0xFF5D80A8` (steel blue) | white dot |
-| Default | `0xFF3C4B63` (muted steel blue) | — |
+| Role | Color | Indicator |
+|------|-------|-----------|
+| Scene background | vertical gradient `0xFF1B2A48` → `0xFF2C4067` | — |
+| Board background (grid lines) | `0xFF122039` (dark navy) | — |
+| Bomb | `0xFF9E2437` (deep red) | white close (X) |
+| Endpoint (unselected) | cell color | dim white orb (`55%` alpha) with faint halo |
+| Endpoint (selected as path origin) | cell color | solid white orb with soft glow |
+| Path | `0xFF4F7A98` (steel blue) | white dot |
+| Default | `0xFF3A5A74` (muted steel blue) | — |
+| Secondary text | `0xFFB7C7E0` | — |
 
 The board uses the gap-border style: the dark container is the grid background and cells are
-separated by uniform gaps, so no per-cell strokes are drawn. Container corners are `16.dp`;
-cells are `10.dp` rounded.
+separated by uniform `4.dp` gaps, so no per-cell strokes are drawn. Cell corners are `2.dp`
+rounded and the outer container is `6.dp` rounded. Cells scale to fill the available width
+(the board is always square), so there are no fixed cell sizes.
 
 Engine signature:
 
@@ -475,18 +478,20 @@ HighScore(
 
 ### 11.3 Playing
 
-- Both endpoints use the dim raspberry color by default (unselected). Tapping either endpoint
-  selects it as the path origin and brightens only that endpoint to the hot pink accent; the
-  other endpoint stays dim. Clearing the path resets both to dim. Path cells are steel blue
-  with a white dot. Either endpoint can be the path origin.
+- Both endpoints render as white orbs by default (unselected, dimmed). Tapping either endpoint
+  selects it as the path origin and brightens only that orb with a soft glow; the other stays
+  dim. Clearing the path resets both to dim. Path cells are steel blue with a white dot.
+  Either endpoint can be the path origin.
 - Taps **and drags** enabled. A press-and-drag traces the path cell by cell without releasing:
   each newly entered cell dispatches `onCellTap` immediately, so the path grows under the
   finger. Skipped cells from a fast drag are interpolated orthogonally. Releasing the pointer
   does nothing by itself.
-- Header: `Round n/10`, `Lives: k`, elapsed time, bombs count.
-- Status text: "Your turn", "Cells must be adjacent", "Path crossed a bomb! ...", etc.
-- Hint text: "Drag from one highlighted cell to the other. Tap your starting cell to clear the
-  path and redraw."
+- Minimal header: `Round n/10` on the left and `Lives k` on the right, in dim secondary text.
+  Elapsed time and bomb count are not shown during play.
+- A single dim status line sits below the board: "Memorize the bombs...", "Level cleared!",
+  "Path crossed a bomb! ...", etc.
+- No hint paragraph. The board itself is the focus, vertically centered between the header and
+  the status line, filling the available width.
 - Tapping a bomb-looking cell is impossible during play because bombs are hidden; a path cell
   that happens to contain a bomb renders identically to any other path cell.
 - No undo button.
@@ -502,14 +507,30 @@ HighScore(
   `viewModel.isGameFinished()` flow).
 - Solved: existing "Solved!" banner and `Play Again` button.
 
-### 11.5 Cell sizing and layout
+### 11.5 Board layout
 
-- `side <= 6` → `48.dp` cells.
-- `side == 7` → `38.dp` cells.
-- `side >= 8` → `36.dp` cells.
-- `4.dp` gaps between rows and columns; rows are centered horizontally.
-- The grid is wrapped in a `RoundedCornerShape(16.dp)` dark container whose background shows
-  through the gaps as grid lines, padded by the same `4.dp`.
+- The board is a square (`aspectRatio(1f)`) that fills the available width.
+- Cells share the square equally: each row gets `weight(1f)`, each cell in the row gets
+  `weight(1f)`, with `4.dp` gaps between rows and columns.
+- The grid is wrapped in a `RoundedCornerShape(6.dp)` dark container whose background shows
+  through the gaps as grid lines, padded by the same `4.dp`. Cells are `2.dp` rounded.
+- The whole play screen uses the vertical navy gradient with `8.dp` horizontal and `16.dp`
+  vertical padding; the header sits at the top, the board is vertically centered using
+  weighted spacers, and the status line sits above the bottom edge.
+
+### 11.6 Sound effects
+
+A `SoundPool` with `USAGE_ASSISTANCE_SONIFICATION` is created in `PerilousPathBoard` and
+released in `DisposableEffect`:
+
+| Event | Sound |
+|-------|-------|
+| Press / tap on a cell | `R.raw.simon1` |
+| Each newly entered cell during a drag (including interpolated cells) | `R.raw.simon2` |
+| Entering `LevelClear` (round finished) | `R.raw.up` |
+
+Sounds play only while the board is interactive (`Playing`); preview, failed, and game-over
+phases are silent.
 
 ---
 

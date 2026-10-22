@@ -1,5 +1,7 @@
 package com.example.braingames.games.perilous_path
 
+import android.media.AudioAttributes
+import android.media.SoundPool
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -7,23 +9,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,14 +36,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.braingames.R
 import com.example.braingames.core.BoardCoordinate
 import com.example.braingames.core.BoardState
-import com.example.braingames.ui.games.perilous_path.PerilousPathViewModel
 import kotlinx.coroutines.delay
 
 private val GRID_SIZES = listOf(4, 5, 6, 7, 8)
@@ -66,8 +71,29 @@ fun PerilousPathBoard(
     onFailureFinished: () -> Unit,
     onLevelClearFinished: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: PerilousPathViewModel,
 ) {
+    val context = LocalContext.current
+    val soundPool = remember {
+        SoundPool.Builder()
+            .setMaxStreams(8)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .build()
+    }
+    val tapSound = remember { soundPool.load(context, R.raw.simon1, 1) }
+    val dragSound = remember { soundPool.load(context, R.raw.simon2, 1) }
+    val roundClearSound = remember { soundPool.load(context, R.raw.up, 1) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            soundPool.release()
+        }
+    }
+
     LaunchedEffect(phase, round) {
         when (phase) {
             PerilousPhase.Preview -> {
@@ -79,6 +105,7 @@ fun PerilousPathBoard(
                 onFailureFinished()
             }
             PerilousPhase.LevelClear -> {
+                soundPool.play(roundClearSound, 1f, 1f, 0, 0, 1f)
                 delay(levelClearMillis)
                 onLevelClearFinished()
             }
@@ -97,79 +124,59 @@ fun PerilousPathBoard(
         return
     }
 
-    val elapsedTime by viewModel.elapsedTime.collectAsState()
+    val gridGap = 4.dp
+    val tapsEnabled = phase == PerilousPhase.Playing
+    val currentOnCellTap by rememberUpdatedState(onCellTap)
+    val side = boardState.rows
 
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(SceneTop, SceneBottom)))
+            .padding(horizontal = 8.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "Round $round/$maxRound",
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(
-            text = "Lives: $lives",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = "Bombs: $configBombs",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = "Elapsed time: $elapsedTime",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = phaseLabel(phase),
-            style = MaterialTheme.typography.bodyMedium
-        )
-        if (statusText.isNotBlank()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodySmall
+                text = "Round $round/$maxRound",
+                style = MaterialTheme.typography.labelLarge,
+                color = TextDim
             )
-        }
-        if (phase == PerilousPhase.Playing) {
             Text(
-                text = "Drag from one highlighted cell to the other. Tap your starting cell to clear the path and redraw.",
-                style = MaterialTheme.typography.bodySmall
+                text = "Lives $lives",
+                style = MaterialTheme.typography.labelLarge,
+                color = TextDim
             )
         }
 
-        val gridGap = 4.dp
-        val cellDp = when {
-            boardState.rows <= 6 -> 48.dp
-            boardState.rows == 7 -> 38.dp
-            else -> 36.dp
-        }
-        val tapsEnabled = phase == PerilousPhase.Playing
-        val currentOnCellTap by rememberUpdatedState(onCellTap)
+        Spacer(modifier = Modifier.weight(1f))
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(6.dp))
                 .background(BoardBackground)
                 .padding(gridGap)
-                .pointerInput(tapsEnabled, boardState.rows, cellDp, gridGap) {
+                .pointerInput(tapsEnabled, side, gridGap) {
                     if (!tapsEnabled) return@pointerInput
 
-                    val side = boardState.rows
-                    val cellPx = cellDp.toPx()
                     val gapPx = gridGap.toPx()
+                    val cellPx = (size.width - (side - 1) * gapPx) / side
                     val stepPx = cellPx + gapPx
 
                     fun cellAt(position: Offset): Pair<Int, Int>? {
-                        val contentWidth = side * cellPx + (side - 1) * gapPx
-                        val startX = (size.width - contentWidth) / 2f
-                        val localX = position.x - startX
-                        val localY = position.y
-                        if (localX < 0f || localY < 0f) return null
+                        val x = position.x
+                        val y = position.y
+                        if (x < 0f || y < 0f) return null
 
-                        val col = (localX / stepPx).toInt()
-                        val row = (localY / stepPx).toInt()
+                        val col = (x / stepPx).toInt()
+                        val row = (y / stepPx).toInt()
                         if (row !in 0 until side || col !in 0 until side) return null
-                        if (localX - col * stepPx > cellPx || localY - row * stepPx > cellPx) {
+                        if (x - col * stepPx > cellPx || y - row * stepPx > cellPx) {
                             return null
                         }
                         return row to col
@@ -181,17 +188,22 @@ fun PerilousPathBoard(
                         while (row != to.first) {
                             row += if (to.first > row) 1 else -1
                             currentOnCellTap(row, col)
+                            soundPool.play(dragSound, 1f, 1f, 0, 0, 1f)
                         }
                         while (col != to.second) {
                             col += if (to.second > col) 1 else -1
                             currentOnCellTap(row, col)
+                            soundPool.play(dragSound, 1f, 1f, 0, 0, 1f)
                         }
                     }
 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var lastCell = cellAt(down.position)
-                        lastCell?.let { currentOnCellTap(it.first, it.second) }
+                        lastCell?.let {
+                            currentOnCellTap(it.first, it.second)
+                            soundPool.play(tapSound, 1f, 1f, 0, 0, 1f)
+                        }
                         down.consume()
 
                         while (true) {
@@ -207,6 +219,7 @@ fun PerilousPathBoard(
                                 val previous = lastCell
                                 if (previous == null) {
                                     currentOnCellTap(cell.first, cell.second)
+                                    soundPool.play(dragSound, 1f, 1f, 0, 0, 1f)
                                 } else {
                                     emitSteps(previous, cell)
                                 }
@@ -217,29 +230,43 @@ fun PerilousPathBoard(
                     }
                 }
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(gridGap)) {
-                boardState.cells.forEachIndexed { rowIndex, row ->
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(gridGap)
+            ) {
+                repeat(side) { rowIndex ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(
-                            gridGap,
-                            Alignment.CenterHorizontally
-                        )
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(gridGap)
                     ) {
-                        row.forEachIndexed { colIndex, cell ->
+                        repeat(side) { colIndex ->
                             PerilousCell(
-                                value = cell.value,
+                                value = boardState.cells[rowIndex][colIndex].value,
                                 selected = selectedEndpoint?.let {
                                     it.row == rowIndex && it.col == colIndex
                                 } == true,
-                                size = cellDp,
-                                modifier = Modifier.testTag("cell_${rowIndex}_${colIndex}")
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("cell_${rowIndex}_${colIndex}")
                             )
                         }
                     }
                 }
             }
         }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextDim.copy(alpha = 0.7f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
@@ -247,41 +274,49 @@ fun PerilousPathBoard(
 private fun PerilousCell(
     value: String?,
     selected: Boolean,
-    size: Dp,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(10.dp))
-            .background(perilousCellColor(value, selected)),
+            .clip(RoundedCornerShape(2.dp))
+            .background(perilousCellColor(value)),
         contentAlignment = Alignment.Center
     ) {
-        val iconSize = size * 0.45f
         when (value) {
-            "S" -> Icon(
-                imageVector = Icons.Filled.Star,
-                contentDescription = "Start",
-                tint = CellIconWhite,
-                modifier = Modifier.size(iconSize)
-            )
-            "E" -> Icon(
-                imageVector = Icons.Filled.Star,
-                contentDescription = "Goal",
-                tint = CellIconWhite,
-                modifier = Modifier.size(iconSize)
-            )
+            "S", "E" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize(0.95f)
+                        .background(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    CellIconWhite.copy(alpha = if (selected) 0.4f else 0.12f),
+                                    Color.Transparent
+                                )
+                            ),
+                            shape = CircleShape
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize(0.42f)
+                        .background(
+                            color = if (selected) CellIconWhite
+                            else CellIconWhite.copy(alpha = 0.55f),
+                            shape = CircleShape
+                        )
+                )
+            }
             "X" -> Icon(
                 imageVector = Icons.Filled.Close,
                 contentDescription = "Bomb",
                 tint = CellIconWhite,
-                modifier = Modifier.size(iconSize)
+                modifier = Modifier.fillMaxSize(0.45f)
             )
             "●" -> Box(
                 modifier = Modifier
-                    .size(size * 0.3f)
-                    .clip(CircleShape)
-                    .background(CellIconWhite.copy(alpha = 0.9f))
+                    .fillMaxSize(0.24f)
+                    .background(CellIconWhite.copy(alpha = 0.9f), CircleShape)
             )
         }
     }
@@ -381,27 +416,17 @@ private fun PerilousSetup(
     }
 }
 
-private fun phaseLabel(phase: PerilousPhase): String = when (phase) {
-    PerilousPhase.Setup -> ""
-    PerilousPhase.Preview -> "Memorize the bombs..."
-    PerilousPhase.Playing -> "Your turn"
-    PerilousPhase.Failed -> "Bomb hit!"
-    PerilousPhase.LevelClear -> "Level cleared!"
-    PerilousPhase.GameOver -> "Game over"
-    PerilousPhase.Solved -> "Solved!"
-}
-
-private val BoardBackground = Color(0xFF0D1421)
-private val CellSteelBlue = Color(0xFF3C4B63)
-private val CellAccentPink = Color(0xFFFF2F7E)
-private val CellAccentDim = Color(0xFF922354)
-private val CellPathBlue = Color(0xFF5D80A8)
-private val CellBombRed = Color(0xFFB3263F)
+private val SceneTop = Color(0xFF1B2A48)
+private val SceneBottom = Color(0xFF2C4067)
+private val BoardBackground = Color(0xFF122039)
+private val CellSteelBlue = Color(0xFF3A5A74)
+private val CellPathBlue = Color(0xFF4F7A98)
+private val CellBombRed = Color(0xFF9E2437)
 private val CellIconWhite = Color(0xFFFFFFFF)
+private val TextDim = Color(0xFFB7C7E0)
 
-private fun perilousCellColor(value: String?, selected: Boolean): Color = when (value) {
+private fun perilousCellColor(value: String?): Color = when (value) {
     "X" -> CellBombRed
-    "S", "E" -> if (selected) CellAccentPink else CellAccentDim
     "●" -> CellPathBlue
     else -> CellSteelBlue
 }

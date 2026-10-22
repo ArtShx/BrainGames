@@ -228,8 +228,7 @@ fun GameScreen(
                         onCellTap = viewModel::onCellTap,
                         onPreviewFinished = viewModel::onPerilousPreviewFinished,
                         onFailureFinished = viewModel::onPerilousFailureFinished,
-                        onLevelClearFinished = viewModel::onPerilousLevelClearFinished,
-                        viewModel = viewModel
+                        onLevelClearFinished = viewModel::onPerilousLevelClearFinished
                     )
                 } else if (viewModel is SimonSaysViewModel) {
                     SimonSaysRoundBoard(
