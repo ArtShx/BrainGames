@@ -5,6 +5,8 @@ import com.example.braingames.core.GameType
 import com.example.braingames.games.interfaces.GameController
 import com.example.braingames.games.memory.MemoryEngine
 import com.example.braingames.games.memory.MemoryGameController
+import com.example.braingames.games.perilous_path.PerilousPathController
+import com.example.braingames.games.perilous_path.PerilousPathEngine
 import com.example.braingames.games.queens.QueensEngine
 import com.example.braingames.games.simon.SimonSaysEngine
 import com.example.braingames.games.simon.SimonSaysGameController
@@ -17,6 +19,7 @@ object ControllerFactory {
         return when (type) {
             GameType.Memory -> MemoryGameController(engine as MemoryEngine)
             GameType.SimonSays -> SimonSaysGameController(engine as SimonSaysEngine)
+            GameType.PerilousPath -> PerilousPathController(engine as PerilousPathEngine)
             else -> TODO("Implement other games")
         }
     }

@@ -46,11 +46,13 @@ import com.example.braingames.core.GameResult
 import com.example.braingames.core.GameType
 import com.example.braingames.games.memory.MemoryBoardMapper
 import com.example.braingames.games.memory.MemoryRoundBoard
+import com.example.braingames.games.perilous_path.PerilousPathBoard
 import com.example.braingames.games.simon.SimonSaysRoundBoard
 import com.example.braingames.games.queens.QueensBoardMapper
 import com.example.braingames.games.tango.TangoBoardMapper
 import com.example.braingames.games.zip.ZipBoardMapper
 import com.example.braingames.ui.games.memory.MemoryViewModel
+import com.example.braingames.ui.games.perilous_path.PerilousPathViewModel
 import com.example.braingames.ui.games.simonsays.SimonSaysViewModel
 
 @Composable
@@ -159,6 +161,7 @@ fun GameScreen(
         when (gameType) {
             GameType.Memory -> MemoryViewModel(context)
             GameType.SimonSays -> SimonSaysViewModel(context)
+            GameType.PerilousPath -> PerilousPathViewModel(context)
             else -> TODO("Not implemented yet")
         }
     }
@@ -204,6 +207,25 @@ fun GameScreen(
                         statusText = viewModel.getMemoryStatusText(),
                         onCellTap = viewModel::onCellTap,
                         onPreviewFinished = viewModel::onMemoryPreviewFinished,
+                        viewModel = viewModel
+                    )
+                } else if (viewModel is PerilousPathViewModel) {
+                    PerilousPathBoard(
+                        boardState = snapshot.boardState,
+                        phase = viewModel.getPhase(),
+                        round = viewModel.getPerilousRound(),
+                        maxRound = viewModel.getPerilousMaxRound(),
+                        lives = viewModel.getPerilousLives(),
+                        statusText = viewModel.getPerilousStatusText(),
+                        previewMillis = viewModel.getPreviewMillis(),
+                        levelClearMillis = viewModel.getLevelClearMillis(),
+                        configSide = viewModel.getConfigSide(),
+                        configBombs = viewModel.getConfigBombs(),
+                        maxBombsFor = viewModel::getMaxBombsFor,
+                        onStart = viewModel::startGame,
+                        onCellTap = viewModel::onCellTap,
+                        onPreviewFinished = viewModel::onPerilousPreviewFinished,
+                        onLevelClearFinished = viewModel::onPerilousLevelClearFinished,
                         viewModel = viewModel
                     )
                 } else if (viewModel is SimonSaysViewModel) {
