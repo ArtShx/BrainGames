@@ -15,35 +15,35 @@ class MemoryEngine : GameRuleEngine {
     val initialHearts: Int = 3
     val previewMillis: Long = 2_000L
 
-    override fun isMoveValid(boardState: BoardState, row: Int, col: Int, newValue: String?): Boolean {
-        return row in 0 until boardState.rows && col in 0 until boardState.cols
-    }
+    //override fun isMoveValid(boardState: BoardState, row: Int, col: Int, newValue: String?): Boolean {
+        //return row in 0 until boardState.rows && col in 0 until boardState.cols
+    //}
 
-    override fun applyMove(boardState: BoardState, row: Int, col: Int, newValue: String?): BoardState {
-        val next = boardState.cells.mapIndexed { r, rowCells ->
-            rowCells.mapIndexed { c, cell ->
-                if (r == row && c == col) {
-                    val showValue = newValue ?: ""
-                    cell.copy(value = showValue)
-                } else {
-                    cell
-                }
-            }
-        }
-        return boardState.copy(cells = next)
-    }
+    //override fun applyMove(boardState: BoardState, row: Int, col: Int, newValue: String?): BoardState {
+        //val next = boardState.cells.mapIndexed { r, rowCells ->
+            //rowCells.mapIndexed { c, cell ->
+                //if (r == row && c == col) {
+                    //val showValue = newValue ?: ""
+                    //cell.copy(value = showValue)
+                //} else {
+                    //cell
+                //}
+            //}
+        //}
+        //return boardState.copy(cells = next)
+    //}
 
-    override fun nextValue(boardState: BoardState, row: Int, col: Int, currentValue: String?): String? {
-        return "●"
-    }
+    //override fun nextValue(boardState: BoardState, row: Int, col: Int, currentValue: String?): String? {
+        //return "●"
+    //}
 
-    override fun isSolved(boardState: BoardState): Boolean {
-        return boardState.cells.flatten().all { it.value == "●" }
-    }
+    //override fun isSolved(boardState: BoardState): Boolean {
+        //return boardState.cells.flatten().all { it.value == "●" }
+    //}
 
-    override fun getHint(boardState: BoardState): Hint? {
-        return Hint(row = 0, col = 0, message = "Watch the preview, then tap only the shown cells.")
-    }
+    //override fun getHint(boardState: BoardState): Hint? {
+        //return Hint(row = 0, col = 0, message = "Watch the preview, then tap only the shown cells.")
+    //}
 
     fun gridSizeForRound(round: Int): Int {
         return when (round.coerceIn(1, maxRound)) {

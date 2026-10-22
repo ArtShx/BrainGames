@@ -11,7 +11,7 @@ class QueensEngine : GameRuleEngine {
     override val gameType: GameType = GameType.Queens
     override val meta: GameMeta = GameMeta(title = "Queens", boardRows = 6, boardCols = 6)
 
-    override fun isMoveValid(boardState: BoardState, row: Int, col: Int, newValue: String?): Boolean {
+    fun isMoveValid(boardState: BoardState, row: Int, col: Int, newValue: String?): Boolean {
         if (newValue != "Q") return true
         for (r in 0 until boardState.rows) {
             for (c in 0 until boardState.cols) {
@@ -25,7 +25,7 @@ class QueensEngine : GameRuleEngine {
         return true
     }
 
-    override fun applyMove(boardState: BoardState, row: Int, col: Int, newValue: String?): BoardState {
+    fun applyMove(boardState: BoardState, row: Int, col: Int, newValue: String?): BoardState {
         val next = boardState.cells.mapIndexed { r, rowCells ->
             rowCells.mapIndexed { c, cell ->
                 if (r == row && c == col) {
@@ -38,11 +38,11 @@ class QueensEngine : GameRuleEngine {
         return boardState.copy(cells = next)
     }
 
-    override fun nextValue(boardState: BoardState, row: Int, col: Int, currentValue: String?): String? {
+    fun nextValue(boardState: BoardState, row: Int, col: Int, currentValue: String?): String? {
         return if (currentValue == "Q") null else "Q"
     }
 
-    override fun isSolved(boardState: BoardState): Boolean {
+    fun isSolved(boardState: BoardState): Boolean {
         val queens = mutableListOf<Pair<Int, Int>>()
         for (r in 0 until boardState.rows) {
             for (c in 0 until boardState.cols) {
@@ -57,7 +57,7 @@ class QueensEngine : GameRuleEngine {
         }
     }
 
-    override fun getHint(boardState: BoardState): Hint? {
+    fun getHint(boardState: BoardState): Hint? {
         for (r in 0 until boardState.rows) {
             if ((0 until boardState.cols).none { c -> boardState.cellAt(r, c).value == "Q" }) {
                 return Hint(r, 0, "Place a queen somewhere in row $r")

@@ -10,13 +10,13 @@ class TangoEngine : GameRuleEngine {
     override val gameType: GameType = GameType.Tango
     override val meta: GameMeta = GameMeta(title = "Tango", boardRows = 6, boardCols = 6)
 
-    override fun isMoveValid(boardState: BoardState, row: Int, col: Int, newValue: String?): Boolean {
+    fun isMoveValid(boardState: BoardState, row: Int, col: Int, newValue: String?): Boolean {
         if (newValue == null) return true
         if (newValue != "X" && newValue != "O") return false
         return !wouldCreateThreeInRow(boardState, row, col, newValue)
     }
 
-    override fun applyMove(boardState: BoardState, row: Int, col: Int, newValue: String?): BoardState {
+    fun applyMove(boardState: BoardState, row: Int, col: Int, newValue: String?): BoardState {
         val next = boardState.cells.mapIndexed { r, rowCells ->
             rowCells.mapIndexed { c, cell ->
                 if (r == row && c == col) cell.copy(value = newValue) else cell
@@ -25,7 +25,7 @@ class TangoEngine : GameRuleEngine {
         return boardState.copy(cells = next)
     }
 
-    override fun nextValue(boardState: BoardState, row: Int, col: Int, currentValue: String?): String? {
+    fun nextValue(boardState: BoardState, row: Int, col: Int, currentValue: String?): String? {
         return when (currentValue) {
             null -> "X"
             "X" -> "O"
@@ -33,11 +33,11 @@ class TangoEngine : GameRuleEngine {
         }
     }
 
-    override fun isSolved(boardState: BoardState): Boolean {
+    fun isSolved(boardState: BoardState): Boolean {
         return boardState.cells.flatten().none { it.value == null }
     }
 
-    override fun getHint(boardState: BoardState): Hint? {
+    fun getHint(boardState: BoardState): Hint? {
         val index = boardState.cells.flatten().indexOfFirst { it.value == null }
         if (index < 0) return null
         return Hint(

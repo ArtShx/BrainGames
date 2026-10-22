@@ -56,30 +56,6 @@ interface GameRuleEngine {
     val gameType: GameType
     val meta: GameMeta
 
-    fun isMoveValid(
-        boardState: BoardState,
-        row: Int,
-        col: Int,
-        newValue: String?
-    ): Boolean
-
-    fun applyMove(
-        boardState: BoardState,
-        row: Int,
-        col: Int,
-        newValue: String?
-    ): BoardState
-
-    fun nextValue(
-        boardState: BoardState,
-        row: Int,
-        col: Int,
-        currentValue: String?
-    ): String?
-
-    fun isSolved(boardState: BoardState): Boolean
-
-    fun getHint(boardState: BoardState): Hint?
 }
 
 interface PuzzleGenerator {

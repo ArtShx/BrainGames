@@ -338,6 +338,7 @@ fun BoardGrid(
                                     GameType.Queens -> QueensBoardMapper.mapCellDisplay(cell)
                                     GameType.Zip -> ZipBoardMapper.mapCellDisplay(cell)
                                     GameType.Tango -> TangoBoardMapper.mapCellDisplay(cell)
+                                    GameType.PerilousPath -> ""
                                 }
                             )
                         }

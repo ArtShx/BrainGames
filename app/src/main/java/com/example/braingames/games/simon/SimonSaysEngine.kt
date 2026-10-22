@@ -7,7 +7,6 @@ import com.example.braingames.core.Difficulty
 import com.example.braingames.core.GameMeta
 import com.example.braingames.core.GameRuleEngine
 import com.example.braingames.core.GameType
-import com.example.braingames.core.Hint
 
 class SimonSaysEngine : GameRuleEngine {
     override val gameType: GameType = GameType.SimonSays
@@ -42,25 +41,5 @@ class SimonSaysEngine : GameRuleEngine {
             }
         }
         return BoardState(rows = side, cols = side, cells = cells)
-    }
-
-    override fun isMoveValid(boardState: BoardState, row: Int, col: Int, newValue: String?): Boolean {
-        return row in 0 until boardState.rows && col in 0 until boardState.cols
-    }
-
-    override fun applyMove(boardState: BoardState, row: Int, col: Int, newValue: String?): BoardState {
-        return boardState
-    }
-
-    override fun nextValue(boardState: BoardState, row: Int, col: Int, currentValue: String?): String? {
-        return null
-    }
-
-    override fun isSolved(boardState: BoardState): Boolean {
-        return false
-    }
-
-    override fun getHint(boardState: BoardState): Hint? {
-        return Hint(row = 0, col = 0, message = "Watch the pattern, then tap the cells in order.")
     }
 }
