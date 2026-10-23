@@ -54,8 +54,9 @@ private val GRID_SIZES = listOf(4, 5, 6, 7, 8)
 fun PerilousPathBoard(
     boardState: BoardState,
     phase: PerilousPhase,
+    mode: PerilousMode,
     round: Int,
-    maxRound: Int,
+    maxRound: Int?,
     lives: Int,
     statusText: String,
     previewMillis: Long,
@@ -65,7 +66,7 @@ fun PerilousPathBoard(
     configBombs: Int,
     maxBombsFor: (Int) -> Int,
     selectedEndpoint: BoardCoordinate?,
-    onStart: (Int, Int) -> Unit,
+    onStart: (PerilousMode, Int, Int) -> Unit,
     onCellTap: (Int, Int) -> Unit,
     onPreviewFinished: () -> Unit,
     onFailureFinished: () -> Unit,
@@ -116,6 +117,7 @@ fun PerilousPathBoard(
     if (phase == PerilousPhase.Setup) {
         PerilousSetup(
             modifier = modifier,
+            initialMode = mode,
             initialSide = configSide,
             initialBombs = configBombs,
             maxBombsFor = maxBombsFor,
@@ -141,7 +143,7 @@ fun PerilousPathBoard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Round $round/$maxRound",
+                text = if (mode == PerilousMode.Endless) "Level $round" else "Round $round/$maxRound",
                 style = MaterialTheme.typography.labelLarge,
                 color = TextDim
             )
@@ -325,11 +327,13 @@ private fun PerilousCell(
 @Composable
 private fun PerilousSetup(
     modifier: Modifier,
+    initialMode: PerilousMode,
     initialSide: Int,
     initialBombs: Int,
     maxBombsFor: (Int) -> Int,
-    onStart: (Int, Int) -> Unit
+    onStart: (PerilousMode, Int, Int) -> Unit
 ) {
+    var selectedMode by remember(initialMode) { mutableStateOf(initialMode) }
     var selectedSide by remember(initialSide) { mutableStateOf(initialSide) }
     var selectedBombs by remember(initialBombs) { mutableStateOf(initialBombs) }
 
@@ -353,7 +357,44 @@ private fun PerilousSetup(
             style = MaterialTheme.typography.bodyMedium
         )
 
-        Text(text = "Grid size", style = MaterialTheme.typography.titleSmall)
+        Text(text = "Mode", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PerilousMode.entries.forEach { mode ->
+                Button(
+                    onClick = { selectedMode = mode },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("mode_${mode.name.lowercase()}"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (mode == selectedMode) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentColor = if (mode == selectedMode) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                ) {
+                    Text(text = mode.name)
+                }
+            }
+        }
+        Text(
+            text = if (selectedMode == PerilousMode.Endless) {
+                "Difficulty rises every level. Survive as long as you can."
+            } else {
+                "10 levels at a fixed difficulty."
+            },
+            style = MaterialTheme.typography.bodySmall
+        )
+
+        Text(
+            text = if (selectedMode == PerilousMode.Endless) "Starting grid size" else "Grid size",
+            style = MaterialTheme.typography.titleSmall
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GRID_SIZES.forEach { side ->
                 Button(
@@ -379,7 +420,10 @@ private fun PerilousSetup(
             }
         }
 
-        Text(text = "Bombs", style = MaterialTheme.typography.titleSmall)
+        Text(
+            text = if (selectedMode == PerilousMode.Endless) "Starting bombs" else "Bombs",
+            style = MaterialTheme.typography.titleSmall
+        )
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -406,7 +450,7 @@ private fun PerilousSetup(
         }
 
         Button(
-            onClick = { onStart(selectedSide, selectedBombs) },
+            onClick = { onStart(selectedMode, selectedSide, selectedBombs) },
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("start_button")

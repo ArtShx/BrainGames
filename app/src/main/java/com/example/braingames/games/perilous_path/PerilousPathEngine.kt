@@ -8,6 +8,7 @@ import com.example.braingames.core.GameRuleEngine
 import com.example.braingames.core.GameType
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.random.Random
 
 enum class PerilousPhase {
@@ -18,6 +19,11 @@ enum class PerilousPhase {
     LevelClear,
     GameOver,
     Solved
+}
+
+enum class PerilousMode {
+    Fixed,
+    Endless
 }
 
 data class PerilousLevel(
@@ -39,9 +45,32 @@ class PerilousPathEngine : GameRuleEngine {
 
     fun maxBombsFor(side: Int): Int = max(1, side * side / 4)
 
+    fun sideFor(mode: PerilousMode, startSide: Int, level: Int): Int =
+        if (mode == PerilousMode.Fixed) {
+            startSide
+        } else {
+            min(startSide + (level - 1) / 3, MAX_SIDE)
+        }
+
+    fun bombsFor(mode: PerilousMode, startSide: Int, startBombs: Int, level: Int): Int {
+        if (mode == PerilousMode.Fixed) return startBombs
+        val side = sideFor(mode, startSide, level)
+        return min(maxBombsFor(side), startBombs + (level - 1))
+    }
+
+    fun minDetourFor(mode: PerilousMode, level: Int): Int =
+        if (mode == PerilousMode.Fixed) 0 else min((level - 1) / 2, MAX_DETOUR)
+
+    fun previewMillisFor(mode: PerilousMode, level: Int): Long {
+        if (mode == PerilousMode.Fixed) return previewMillis
+        val effectiveLevel = max(level, 1)
+        return max(MIN_PREVIEW_MILLIS, previewMillis - PREVIEW_DECREASE_MILLIS * (effectiveLevel - 1))
+    }
+
     fun generateLevel(
         side: Int,
         bombCount: Int,
+        minDetour: Int = 0,
         random: Random = Random.Default
     ): PerilousLevel {
         require(side >= 2) { "side must be >= 2" }
@@ -49,8 +78,11 @@ class PerilousPathEngine : GameRuleEngine {
             "bombCount must be between 1 and ${maxBombsFor(side)}"
         }
         require(side * side - bombCount >= 2) { "not enough non-bomb cells" }
+        require(minDetour >= 0) { "minDetour must be >= 0" }
 
         val allCells = allCells(side)
+        var best: PerilousLevel? = null
+        var bestLength = -1
 
         repeat(MAX_ATTEMPTS) {
             val start = allCells[random.nextInt(allCells.size)]
@@ -64,12 +96,18 @@ class PerilousPathEngine : GameRuleEngine {
                 .take(bombCount)
                 .toSet()
 
-            if (hasPath(side, start, end, bombs)) {
-                return PerilousLevel(side = side, bombs = bombs, start = start, end = end)
+            val shortest = shortestPathLength(side, start, end, bombs) ?: return@repeat
+            val candidate = PerilousLevel(side = side, bombs = bombs, start = start, end = end)
+            val required = manhattanDistance(start, end) + 1 + minDetour
+            if (shortest >= required) return candidate
+
+            if (shortest > bestLength) {
+                bestLength = shortest
+                best = candidate
             }
         }
 
-        return fallbackLevel(side, bombCount, allCells, random)
+        return best ?: fallbackLevel(side, bombCount, allCells, random)
     }
 
     fun hasPath(
@@ -77,23 +115,33 @@ class PerilousPathEngine : GameRuleEngine {
         start: BoardCoordinate,
         end: BoardCoordinate,
         blocked: Set<BoardCoordinate>
-    ): Boolean {
-        if (start in blocked || end in blocked) return false
+    ): Boolean = shortestPathLength(side, start, end, blocked) != null
 
-        val visited = mutableSetOf(start)
+    // Number of cells on the shortest 4-connected path, or null if the target is unreachable.
+    fun shortestPathLength(
+        side: Int,
+        start: BoardCoordinate,
+        end: BoardCoordinate,
+        blocked: Set<BoardCoordinate>
+    ): Int? {
+        if (start in blocked || end in blocked) return null
+
+        val distances = mutableMapOf(start to 1)
         val queue = ArrayDeque<BoardCoordinate>()
         queue.addLast(start)
 
         while (queue.isNotEmpty()) {
             val cell = queue.removeFirst()
-            if (cell == end) return true
+            val distance = distances.getValue(cell)
+            if (cell == end) return distance
             for (neighbour in neighbours(cell, side)) {
-                if (neighbour !in blocked && visited.add(neighbour)) {
+                if (neighbour !in blocked && neighbour !in distances) {
+                    distances[neighbour] = distance + 1
                     queue.addLast(neighbour)
                 }
             }
         }
-        return false
+        return null
     }
 
     fun createBoard(
@@ -186,5 +234,9 @@ class PerilousPathEngine : GameRuleEngine {
 
     private companion object {
         const val MAX_ATTEMPTS = 100
+        const val MAX_SIDE = 8
+        const val MAX_DETOUR = 3
+        const val MIN_PREVIEW_MILLIS = 800L
+        const val PREVIEW_DECREASE_MILLIS = 150L
     }
 }

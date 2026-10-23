@@ -18,6 +18,20 @@ the level. The path is validated **only when it connects the two endpoints**. If
 path crosses a bomb, the player loses one life and receives a newly generated level (new bombs
 and endpoints); tapping a bomb while still drawing has no immediate consequence.
 
+### 1.1 Game modes
+
+The game offers two selectable modes. All other rules in this spec (preview, input, end-check,
+lives, reveal phases, rendering) are identical in both.
+
+| Mode | Selection | Difficulty | End condition |
+|------|-----------|------------|---------------|
+| `Fixed` (default) | Player picks `side` and `bombCount` once | Constant for all levels | Clears level 10 → `Solved`, or 0 lives → `GameOver` |
+| `Endless` | Player picks a **starting** `side` and `bombCount` | Escalates on every cleared level (see §4.2) | Only 0 lives → `GameOver`; no level cap and no `Solved` |
+
+`Endless` is the "survive as long as you can" variant: the run continues until the player loses
+all hearts, and the score is the number of levels survived. A failed end-check regenerates the
+current level at the **same** difficulty; escalation happens only when a level is cleared.
+
 ---
 
 ## 2. Requirement Interpretation and Assumptions
@@ -32,6 +46,10 @@ The game generates two endpoint cells and a bomb layout, and the player draws *a
 orthogonal path between them that avoids all bombs, starting from either endpoint. "From memory"
 refers to remembering bomb locations from the preview.
 
+The latest request adds a second way to play: instead of a fixed 10-level run, the player can
+choose `Endless`, where difficulty rises every cleared level until all lives are gone. Both
+modes share the same core game; only configuration and progression differ (§1.1, §4.2).
+
 Assumptions (all easy to change):
 
 | # | Assumption | Default |
@@ -39,7 +57,7 @@ Assumptions (all easy to change):
 | A1 | Movement is 4-directional (up/down/left/right), no diagonals | Required |
 | A2 | The two endpoints are chosen randomly by the game from non-bomb cells | Required |
 | A3 | Endpoints are **hidden during preview** and revealed only when play begins | Hidden in preview |
-| A4 | The user selects grid size and bomb count once; the game then runs 10 levels with that configuration | 10 rounds |
+| A4 | In `Fixed` mode the user selects grid size and bomb count once; the game then runs 10 levels with that configuration | 10 rounds |
 | A5 | Bomb cells are only checked when the path connects the two endpoints. A crossing path costs a life and generates a **fresh** level (new bombs/endpoints); the old layout is never reused or re-previewed | End-check + regenerate |
 | A6 | Lives are shared across the whole session | 3 lives |
 | A7 | There is **no undo**. Tapping the endpoint the path started from clears the drawn path and lets the player redraw it; there is no life cost | Origin-tap reset |
@@ -48,6 +66,11 @@ Assumptions (all easy to change):
 | A10 | The two endpoints may never be orthogonally adjacent; Manhattan distance must be >= 2 | Enforced |
 | A11 | Every generated level is guaranteed solvable (a bomb-free path exists) | Enforced by BFS |
 | A12 | The endpoints are interchangeable: the player may begin at either one and finish on the other | Either direction |
+| A13 | Two selectable modes, `Fixed` and `Endless`; `Fixed` preserves the existing behavior | Both implemented |
+| A14 | In `Endless` the Setup choice is only the **starting** configuration; side, bombs, required path length and preview time escalate per cleared level | Escalation on clear only |
+| A15 | `Endless` has no round cap and can never reach `Solved`; it ends only when lives reach 0 | Unlimited |
+| A16 | Escalation levers, in order of use: bomb count (clamped by the 25% cap), grid side (max 8), required solution-path length (soft target), and preview time (floor 800 ms) | See §4.2 |
+| A17 | Lives stay at 3 in `Endless`; no healing and no extra lives | 3 shared |
 
 Open questions to confirm before/while implementing are listed in section 14.
 
@@ -56,16 +79,17 @@ Open questions to confirm before/while implementing are listed in section 14.
 ## 3. Game Flow / State Machine
 
 ```
-Setup
-  └─ Start ─► Preview (2s, bombs only; S/E hidden)
+Setup (mode = Fixed | Endless)
+  └─ Start ─► Preview (bombs only; S/E hidden)
                  │ onPreviewFinished
                  ▼
               Playing ── tap origin endpoint ──► path cleared (stay Playing) ──┐
                  │                                                           │
-                 ├─ connect endpoints, clean, rounds left ─► LevelClear ─(1s)─► Preview (next)
-                 ├─ connect endpoints, clean, round 10 ────► Solved
+                 ├─ connect endpoints, clean ─► LevelClear ─(1s)─┬─ Fixed, round < 10 ─► Preview (same config)
+                 │                                               ├─ Fixed, round 10 ───► Solved
+                 │                                               └─ Endless ───────────► Preview (escalated level)
                  ├─ connect endpoints, crosses bomb, lives left ─► Failed ─(1.5s, bombs
-                 │                                                    revealed)─► Preview (NEW level)
+                 │                                                    revealed)─► Preview (NEW level, same difficulty)
                  └─ connect endpoints, crosses bomb, lives = 0 ──► GameOver ─► Play Again ─► Setup
 ```
 
@@ -79,8 +103,9 @@ Notes:
   two endpoints are connected.
 - A failed end-check freezes the board in `Failed` for 1.5s with bombs (and the drawn path)
   revealed, so the player can see which bomb was crossed. A **new** level (new bombs and
-  endpoints) is then generated with the same side/bomb count and receives its normal first 2s
-  preview. The old layout is never reused or re-previewed.
+  endpoints) is then generated at the same difficulty and receives its normal first preview
+  (duration per §4.2, so 2s in `Fixed` and always at least 800ms in `Endless`). The old layout
+  is never reused or re-previewed.
 
 Phases (`enum class PerilousPhase`):
 
@@ -96,15 +121,23 @@ Phases (`enum class PerilousPhase`):
 
 Transitions are driven by explicit controller calls:
 
-- `startGame(side, bombs)` → `Preview`
+- `startGame(mode, side, bombs)` → `Preview`; `side`/`bombs` are the starting (and, for
+  `Fixed`, the only) configuration
 - `onPreviewFinished()` → `Playing`
 - `onCellTap(r, c)` → starts the path on either endpoint, stays `Playing` while drawing
   (including over bomb cells), moves to `LevelClear` when a clean path connects the two
   endpoints (revealing the bombs for the clear state), moves to `Failed` when a completed path
   crosses a bomb and lives remain (bombs and the failed path revealed), or goes `GameOver` when
   it costs the last life
-- `onFailureFinished()` → `Preview` of a **new** level with the same configuration
-- `onLevelClearFinished()` → `Preview` of next level, or `Solved` after the final level
+- `onFailureFinished()` → `Preview` of a **new** level at the **same** difficulty (no
+  escalation, round unchanged)
+- `onLevelClearFinished()` → in `Fixed`: `Preview` of the next level at the same config, or
+  `Solved` after level 10. In `Endless`: always `Preview` of the next, escalated level; never
+  `Solved`.
+
+Preview duration is per level (§4.2): `engine.previewMillisFor(mode, level)` returns `2000L`
+for every `Fixed` level and the escalating value for `Endless`. The UI reads
+`controller.getPreviewMillis()` for the current level immediately before scheduling.
 
 Preview, Failed, and LevelClear durations are scheduled by the UI with a `LaunchedEffect` +
 `delay(...)`, matching the existing Memory/Simon pattern. The controller stays coroutine-free
@@ -116,8 +149,10 @@ and unit-testable.
 
 Setup UI is shown inside `PerilousPathBoard` when `phase == Setup`.
 
-- **Grid size** (`side`): one of `4, 5, 6, 7, 8` (square grid `side x side`).
-- **Bomb count**: `1 .. maxBombsFor(side)`.
+- **Mode** (`PerilousMode`): `Fixed` or `Endless` (default `Fixed`).
+- **Grid size** (`side`): one of `4, 5, 6, 7, 8` (square grid `side x side`). In `Endless` this
+  is the **starting** size; the game may grow it up to 8.
+- **Bomb count**: `1 .. maxBombsFor(side)`. In `Endless` this is the **starting** count.
 
 ```
 maxBombsFor(side) = max(1, floor(side * side * 0.25))
@@ -138,12 +173,44 @@ Rules:
 - Start is disabled while no valid configuration exists (not reachable in practice).
 - The session `difficulty` parameter from `GameScreen` is ignored; `PerilousPath` manages its
   own configuration. `HighScore.difficulty` is derived from the chosen config.
+- The selected mode is retained by `reset()` and shown as the default next time, like the
+  grid/bomb selection.
+
+### 4.2 `Endless` escalation schedule
+
+Level `r` is 1-based and counts levels **started** (a failed check does not advance it). In an
+`Endless` run, level `r` uses:
+
+| Value | Formula | Role |
+|-------|---------|------|
+| `side(r)` | `min(startSide + (r - 1) / 3, 8)` | +1 grid step every 3 levels, capped at 8 |
+| `bombs(r)` | `min(maxBombsFor(side(r)), startBombs + (r - 1))` | +1 bomb per level, clamped by the 25% cap |
+| `extra(r)` | `min((r - 1) / 2, 3)` | soft target: shortest solution must have at least `manhattan(start, end) + 1 + extra(r)` cells |
+| `previewMillis(r)` | `max(800, 2000 - 150 * (r - 1))` | shrinking memory window, floor 800 ms |
+
+- All divisions in the table are integer (floor) divisions.
+- Level 1 reproduces the Setup selection exactly: `side(1) = startSide`,
+  `bombs(1) = startBombs`, `previewMillis(1) = 2000`.
+- Every value is non-decreasing in `r`; difficulty never goes down between levels.
+- `side(r)` reaches its cap of 8 by level 13 at the latest (immediately when starting at 8),
+  and `bombs(r)` reaches `maxBombsFor(side(r))` by level 16 at the latest. The required detour
+  saturates at level 7 and the preview at level 9. Once every lever saturates the run is at
+  maximum difficulty and simply lasts until the player runs out of lives (see §14, open
+  question 4).
+- `extra(r)` is a **soft** target: it never overrides the hard invariants of §5.4. It is passed
+  to the generator as `minDetour` (§5).
+- `Fixed` uses `side(r) = startSide`, `bombs(r) = startBombs`, `minDetour = 0`, and
+  `previewMillis = 2000` for all 10 levels.
 
 ---
 
 ## 5. Level Generation
 
-`PerilousPathEngine.generateLevel(side, bombCount, random): PerilousLevel`
+`PerilousPathEngine.generateLevel(side, bombCount, minDetour: Int = 0, random): PerilousLevel`
+
+`minDetour` is `0` in `Fixed` mode (any solvable path is acceptable) and `extra(r)` from §4.2 in
+`Endless` mode. It is expressed relative to the candidate's own endpoints, so it can be fixed
+before `start`/`end` are chosen.
 
 ### 5.1 Data
 
@@ -160,16 +227,25 @@ data class PerilousLevel(
 only identify the two cells for generation and rendering. At runtime the path's first cell is
 the chosen origin and the other endpoint is the target.
 
-### 5.2 Acceptance criteria (both are mandatory)
+### 5.2 Acceptance criteria
 
-A candidate `(start, end, bombs)` is accepted only if:
+Hard criteria (mandatory in both modes):
 
 1. **Connectivity:** BFS finds at least one path from `start` to `end` over non-bomb,
    orthogonally adjacent cells. → *There is always a valid solution.*
 2. **Separation:** `manhattanDistance(start, end) >= 2`. → *The two endpoints are never adjacent
    (never "1 distance long").*
 
-Any candidate failing either check is discarded and regenerated.
+Soft criterion (only when `minDetour > 0`):
+
+3. **Solution length:** the shortest 4-connected path between the endpoints over non-bomb cells
+   contains at least `manhattanDistance(start, end) + 1 + minDetour` cells. → *Endless levels
+   force longer detours, so the player must evade more bombs.*
+
+A candidate failing a hard criterion is always discarded and regenerated. A candidate failing
+the soft criterion is discarded while attempts remain; if no candidate satisfies it within the
+attempt budget, the generator returns a level that satisfies every hard criterion and drops only
+the length target. The length target never makes generation fail.
 
 ### 5.3 Algorithm (guarantees a solvable, non-trivial level)
 
@@ -180,8 +256,16 @@ Any candidate failing either check is discarded and regenerated.
    - If `manhattanDistance(start, end) < 2`, discard and retry.
    - Shuffle all cells except `start` and `end`, take `bombCount` as `bombs`.
    - Run BFS from `start` to `end` over non-bomb, orthogonally adjacent cells.
-   - Accept only if a path exists (connectivity check).
-3. Fallback (always terminates, still exact bomb count):
+   - Reject if no path exists (connectivity check).
+   - If `minDetour == 0`, accept.
+   - If `minDetour > 0`, compute the shortest path length in cells; accept only when it is
+     `>= manhattanDistance(start, end) + 1 + minDetour`. Otherwise remember the candidate with
+     the longest shortest path seen so far and keep sampling.
+3. Soft-target fallback: if the attempt budget is exhausted and at least one hard-valid
+   candidate was seen, return the remembered longest-path candidate. This keeps every hard
+   invariant and only relaxes the length target.
+4. Hard fallback (always terminates, still exact bomb count; also used when step 2 never
+   produced a hard-valid candidate):
    - Pick random distinct `start`/`end` with `manhattanDistance >= 2` (retry until satisfied;
      guaranteed to exist for `side >= 2`).
    - Lock an L-shaped Manhattan corridor between them (`row` first, then `column`).
@@ -191,8 +275,13 @@ Any candidate failing either check is discarded and regenerated.
 BFS helper (private, deterministic):
 
 ```kotlin
+// Number of cells on the shortest 4-connected path over non-blocked cells, or null if none.
+fun shortestPathLength(side: Int, start: BoardCoordinate, end: BoardCoordinate,
+                       blocked: Set<BoardCoordinate>): Int?
+
 fun hasPath(side: Int, start: BoardCoordinate, end: BoardCoordinate,
-            blocked: Set<BoardCoordinate>): Boolean
+            blocked: Set<BoardCoordinate>): Boolean =
+    shortestPathLength(side, start, end, blocked) != null
 ```
 
 Adversarial seeds must be deterministic: tests inject `Random(seed)`.
@@ -205,6 +294,9 @@ Adversarial seeds must be deterministic: tests inject `Random(seed)`.
 - `start != end`
 - `manhattanDistance(start, end) >= 2`
 - A bomb-free path always exists (`hasPath(...) == true`)
+- The length target is best-effort, not an invariant: a returned level may have a shortest path
+  shorter than `manhattan + 1 + minDetour`, but it must still be solvable. This keeps `Endless`
+  generation terminating and fair at any level.
 
 ---
 
@@ -216,9 +308,9 @@ changing the shared `CellState`/`BoardState` contract used by every game.
 | Cell role | `value` | Notes |
 |-----------|---------|-------|
 | Empty / hidden bomb | `""` | Hidden bomb is visually identical to empty |
-| Visible bomb | `"X"` | Preview and GameOver/Solved reveal |
-| Start | `"S"` | Shown only in Playing/LevelClear/GameOver/Solved |
-| End | `"E"` | Shown only in Playing/LevelClear/GameOver/Solved |
+| Visible bomb | `"X"` | Preview, Failed, LevelClear, GameOver, Solved |
+| Start | `"S"` | Playing, Failed, LevelClear, GameOver, Solved |
+| End | `"E"` | Playing, Failed, LevelClear, GameOver, Solved |
 | Path cell (not endpoints) | `"●"` | Existing glyph convention |
 
 `S` and `E` are marker glyphs only; neither implies a fixed direction. The player may begin at
@@ -252,7 +344,8 @@ fun createBoard(
 ): BoardState
 ```
 
-`revealBombs = phase == Preview || phase == GameOver || phase == Solved`.
+`revealBombs = phase == Preview || phase == Failed || phase == LevelClear ||
+phase == GameOver || phase == Solved` (every phase except `Setup` and `Playing`).
 
 The controller owns typed state (`Set<BoardCoordinate>` bombs, `List<BoardCoordinate>` path);
 the engine only maps it to `BoardState` for the UI.
@@ -270,27 +363,42 @@ phase: PerilousPhase = Setup
 level: PerilousLevel? = null
 path: MutableList<BoardCoordinate>
 lives: Int = engine.initialLives
-round: Int = 0            // 1-based during play; 0 in Setup
+round: Int = 0            // 1-based during play; 0 in Setup; unbounded in Endless
 clearedLevels: Int = 0
 gameOver: Boolean         // true only on out-of-lives
-config: Config?           // (side, bombs) retained after a game ends
+config: Config?           // starting (mode, side, bombs); retained after a game ends
 statusText: String
 startTime: Long
 ```
 
+```kotlin
+data class Config(val mode: PerilousMode, val side: Int, val bombs: Int)
+// side/bombs are the STARTING values; level r of Endless derives the active values via §4.2.
+```
+
+The active level's own `side`/`bombCount` are always read from `level` (or from
+`engine.sideFor`/`engine.bombsFor` before generation), never assumed equal to `config`.
+
 ### 7.2 Public API
 
 ```kotlin
-fun initialBoard(): BoardState                     // empty board for Setup
-fun startGame(side: Int, bombs: Int): GameSnapshot // Setup -> Preview
-fun onPreviewFinished(current): GameSnapshot       // Preview -> Playing
+fun initialBoard(): BoardState                                  // empty board for Setup
+fun startGame(mode: PerilousMode, side: Int, bombs: Int): GameSnapshot // Setup -> Preview
+fun onPreviewFinished(current): GameSnapshot                    // Preview -> Playing
 fun onCellTap(current, row, col): GameSnapshot
-fun onFailureFinished(current): GameSnapshot       // Failed -> new Preview (same config)
-fun onLevelClearFinished(current): GameSnapshot    // LevelClear -> next Preview / Solved
-override fun reset(): GameSnapshot                 // any -> Setup (keeps config as defaults)
+fun onFailureFinished(current): GameSnapshot                    // Failed -> new Preview (same difficulty)
+fun onLevelClearFinished(current): GameSnapshot                 // next Preview, or Solved (Fixed only)
+override fun reset(): GameSnapshot                              // any -> Setup (keeps config as defaults)
 override fun getElapsedTime(): Long
 override fun getHighScore(): HighScore
 fun getLives/getRound/getPhase/getStatusText/...
+fun getMode(): PerilousMode
+fun getConfig(): Config?                 // starting config, retained after reset
+fun getCurrentSide(): Int                // active level side (falls back to config/default)
+fun getCurrentBombs(): Int               // active level bomb count
+fun getMaxRound(): Int?                  // 10 in Fixed; null in Endless
+fun isEndless(): Boolean
+fun getPreviewMillis(): Long             // current level's preview duration (§4.2)
 ```
 
 ### 7.3 `onCellTap` rules
@@ -369,10 +477,11 @@ rest of the drawn path stays visible. This reveal lasts `engine.failureMillis` (
 scheduled by the UI; taps are ignored during `Failed`.
 
 `onFailureFinished()` then discards the old level, clears the path, and generates a **new**
-level with the same configuration (`side`, `bombCount`) but different bombs and endpoints. The
-player never retries the same layout. Because the new layout has never been seen, it receives
-the normal 2s `Preview` — this is the first preview of that layout, not a re-preview of the old
-one. The round number does not advance on a failed check.
+level at the **same difficulty** — the current level's `side`/`bombCount`/length target, which
+in `Endless` are the values for the current `round`, not the next escalated values — but with
+different bombs and endpoints. The player never retries the same layout. Because the new layout
+has never been seen, it receives the normal first `Preview` for the current level (duration from
+§4.2) — not a re-preview of the old one. The round number does not advance on a failed check.
 
 If the bomb costs the last life, the player goes straight to `GameOver` (which already reveals
 bombs); no `Failed` delay is used.
@@ -380,22 +489,27 @@ bombs); no `Failed` delay is used.
 ### 7.6 `onFailureFinished`
 
 - Valid only in `Failed`; otherwise return the snapshot unchanged.
-- Generate a new level with the same config; `path = empty`; `phase = Preview`.
+- Generate a new level with the **current** difficulty values (same `side`, `bombs`, and
+  `minDetour` as the failed level; no escalation); `path = empty`; `phase = Preview`.
 - `statusText = "Memorize the bombs..."`.
 - Round, lives, and `moveCount` are unchanged.
 
 ### 7.7 `onLevelClearFinished`
 
-- If `round >= engine.maxRound` (10): `phase = Solved`; return
+- `Fixed`, `round >= engine.maxRound` (10): `phase = Solved`; return
   `GameResult.Solved(moveCount = totalMoves, elapsedTimeMillis = getElapsedTime())`.
-- Else: `round += 1`; generate a new level with the same config; `path = empty`;
+- `Fixed`, `round < 10`: `round += 1`; generate a new level with the same config; `path = empty`;
   `phase = Preview`.
+- `Endless`: always `round += 1`; compute the next level's active values with §4.2
+  (`side(r)`, `bombs(r)`, `extra(r)` as `minDetour`) and generate with them; `path = empty`;
+  `phase = Preview`. Never returns `Solved`.
 - No healing: lives carry over between levels.
 
 ### 7.8 `reset`
 
 - Dispose of the current level, path, and lives.
-- Return to `Setup` with the previous config retained as the default selection (if any).
+- Return to `Setup` with the previous mode and starting config retained as the default
+  selection (if any).
 - Does **not** start a level; the player must press Start again.
 - Timer is stopped by the ViewModel.
 
@@ -403,18 +517,20 @@ bombs); no `Failed` delay is used.
 
 ## 8. Lives, Rounds, Completion
 
-- `engine.initialLives = 3`
-- `engine.maxRound = 10`
+- `engine.initialLives = 3` (both modes; no healing and no extra lives).
+- `engine.maxRound = 10` applies to `Fixed` only. `Endless` has no round cap.
 - A life is lost only when a completed endpoint-to-endpoint path passes through at least one
   bomb. Invalid or non-adjacent taps are free, and drawing over a bomb mid-path costs nothing.
-- At 0 lives → `GameOver`; the board reveals bombs and the two endpoints (the crossing path is
-  discarded).
-- Clearing level 10 → `Solved`.
-- Round display: `Round $round/10`.
-- Lives display: `Lives: $lives` (hearts).
-- On a failed check, the level is regenerated (new bombs/endpoints) with the same
-  configuration. The old layout is never reused or re-previewed; the new layout gets its normal
-  first preview. The round number does not advance.
+- At 0 lives → `GameOver` in both modes; the board reveals bombs and the two endpoints (the
+  crossing path is discarded).
+- `Fixed`: clearing level 10 → `Solved`.
+- `Endless`: the run never reaches `Solved`; it ends only at 0 lives. The score is the number of
+  levels cleared, which is unbounded.
+- Round display: `Fixed` → `Round $round/10`; `Endless` → `Level $round`.
+- Lives display: `Lives: $lives` (hearts), in both modes.
+- On a failed check, the level is regenerated (new bombs/endpoints) with the same difficulty
+  (current `side`/`bombs`/length target; no escalation). The old layout is never reused or
+  re-previewed; the new layout gets its normal first preview. The round number does not advance.
 
 ---
 
@@ -422,7 +538,7 @@ bombs); no `Failed` delay is used.
 
 | Event | Duration | Owner |
 |-------|----------|-------|
-| Bomb preview | `engine.previewMillis = 2000L` | UI `LaunchedEffect` |
+| Bomb preview | `engine.previewMillisFor(mode, round)`; `Fixed` = `2000L`, `Endless` = §4.2 (`2000L` down to `800L`) | UI `LaunchedEffect` |
 | Failed-bomb reveal | `engine.failureMillis = 1500L` | UI `LaunchedEffect` |
 | Level-clear pause | `engine.levelClearMillis = 1000L` | UI `LaunchedEffect` |
 | Timer tick | 1 s | existing `BaseGameViewModel` |
@@ -442,14 +558,19 @@ Timer lifecycle:
 
 ```kotlin
 HighScore(
-    score = clearedLevels,                              // 0..10
+    score = clearedLevels,                              // 0..10 (Fixed), unbounded (Endless)
     timestamp = System.currentTimeMillis(),
     gameReferenceId = GameType.PerilousPath.toString(), // "PerilousPath"
     duration = getElapsedTime(),
-    difficulty = "${side}x${side} bombs=$bombs"         // e.g. "6x6 bombs=9"
+    // Fixed:   "fixed 6x6 bombs=9"
+    // Endless: "endless start 5x5 bombs=3" (Setup values, not the level reached)
+    difficulty = config?.let { ... } ?: "Default"
 )
 ```
 
+- `Endless` scores are directly comparable across runs: more cleared levels wins. The
+  difficulty string records the starting configuration only, so a run that started easier is
+  visible even if it lasted longer.
 - Inserted by `BaseGameViewModel.onGameFinished()` when the game ends (Solved or GameOver),
   preserving the existing behavior.
 - `GameMetadata` rows are seeded for every `GameType` on database creation, so the foreign key
@@ -464,17 +585,24 @@ HighScore(
 
 - Title: "Perilous Path".
 - Short rules text: "Memorize the bombs, then draw a path between the highlighted cells without touching one."
-- Grid-size row: selectable chips/segmented buttons `4`, `5`, `6`, `7`, `8`.
-- Bomb row: stepper or slider showing `bombs` and `1..maxBombsFor(side)`.
+- **Mode row:** two segmented buttons, `Fixed` and `Endless`; `Fixed` is selected by default.
+  - `Fixed`: "10 levels at a fixed difficulty."
+  - `Endless`: "Difficulty rises every level. Survive as long as you can."
+- Grid-size row: selectable chips/segmented buttons `4`, `5`, `6`, `7`, `8`. Label reads
+  "Grid size" (`Fixed`) or "Starting grid size" (`Endless`).
+- Bomb row: stepper or slider showing `bombs` and `1..maxBombsFor(side)`. Label reads "Bombs"
+  (`Fixed`) or "Starting bombs" (`Endless`).
 - `Start` button.
-- Test tags: `grid_size_4`..`grid_size_8`, `bomb_count`, `start_button`.
+- Test tags: `mode_fixed`, `mode_endless`, `grid_size_4`..`grid_size_8`, `bomb_count`,
+  `start_button`.
 
 ### 11.2 Preview
 
 - Board shown with bombs as red cells carrying a white close icon.
 - Banner: "Memorize the bombs..." (optionally a countdown).
 - All cells disabled: neither taps nor drags are routed to the controller.
-- 2000 ms, then `onPreviewFinished()`.
+- Duration is `controller.getPreviewMillis()`: 2000 ms in `Fixed`, per §4.2 in `Endless`, then
+  `onPreviewFinished()`.
 
 ### 11.3 Playing
 
@@ -486,8 +614,9 @@ HighScore(
   each newly entered cell dispatches `onCellTap` immediately, so the path grows under the
   finger. Skipped cells from a fast drag are interpolated orthogonally. Releasing the pointer
   does nothing by itself.
-- Minimal header: `Round n/10` on the left and `Lives k` on the right, in dim secondary text.
-  Elapsed time and bomb count are not shown during play.
+- Minimal header: `Round n/10` (Fixed) or `Level n` (Endless) on the left, and `Lives k` on the
+  right, in dim secondary text. Elapsed time, bomb count, and grid size are not shown during
+  play; the escalating board itself communicates the difficulty.
 - A single dim status line sits below the board: "Memorize the bombs...", "Level cleared!",
   "Path crossed a bomb! ...", etc.
 - No hint paragraph. The board itself is the focus, vertically centered between the header and
@@ -502,10 +631,11 @@ HighScore(
 - Failed: failed path visible, all bombs revealed (`X`, including the crossed bomb), status
   "Bomb hit!", taps disabled, auto-advance after 1500 ms via `onFailureFinished`.
 - LevelClear: full path visible, all bombs revealed (`X`), status "Level cleared!", taps
-  disabled, auto-advance after 1000 ms.
+  disabled, auto-advance after 1000 ms. `Fixed` continues at the same difficulty; `Endless`
+  continues at the next, escalated level.
 - GameOver: all bombs revealed, status "Game over", `Play Again` button (existing
-  `viewModel.isGameFinished()` flow).
-- Solved: existing "Solved!" banner and `Play Again` button.
+  `viewModel.isGameFinished()` flow). This is the only ending in `Endless`.
+- Solved: existing "Solved!" banner and `Play Again` button. `Fixed` only.
 
 ### 11.5 Board layout
 
@@ -538,10 +668,10 @@ phases are silent.
 
 | File | Change |
 |------|--------|
-| `games/perilous_path/PerilousPathEngine.kt` | Replace the Simon copy. Add `PerilousLevel`, `PerilousPhase`, level generation, BFS, separation check, `createBoard`, timings, caps. |
-| `games/perilous_path/PerilousPathController.kt` | Implement the state machine and `GameController`. |
-| `ui/games/perilous_path/PerilousPathViewModel.kt` | Use `PerilousPathEngine`/`PerilousPathController` (currently wrongly wired to Memory); start in Setup; expose `startGame`, `onPreviewFinished`, `onLevelClearFinished`, phase/config getters; drive the timer. |
-| `games/perilous_path/PerilousPathBoard.kt` | Add Setup UI, preview/play rendering, phase `LaunchedEffect`s, colors, tags. |
+| `games/perilous_path/PerilousPathEngine.kt` | Replace the Simon copy. Add `PerilousLevel`, `PerilousPhase`, `PerilousMode`, level generation with optional `minDetour`, shortest-path BFS, separation check, escalation helpers (`sideFor`, `bombsFor`, `minDetourFor`, `previewMillisFor`), `createBoard`, timings, caps. |
+| `games/perilous_path/PerilousPathController.kt` | Implement the state machine and `GameController`, including `Fixed` vs `Endless` progression and the mode/config getters. |
+| `ui/games/perilous_path/PerilousPathViewModel.kt` | Use `PerilousPathEngine`/`PerilousPathController` (currently wrongly wired to Memory); start in Setup; expose `startGame(mode, side, bombs)`, `onPreviewFinished`, `onLevelClearFinished`, `getPreviewMillis`, phase/config getters; drive the timer. |
+| `games/perilous_path/PerilousPathBoard.kt` | Add Setup UI with the mode selector, preview/play rendering, per-level preview `LaunchedEffect`, mode-aware header, colors, tags. |
 | `ui/BrainGamesApp.kt` | Add `GameType.PerilousPath -> PerilousPathViewModel(context)` to the VM `when` and a `PerilousPathBoard` branch in `GameScreen`. |
 | `games/factory/ControllerFactory.kt` | Add the `PerilousPath` case (consistency; not strictly used by the VM). |
 | `app/src/test/.../games/perilous_path/` | New unit tests (section 13). |
@@ -572,6 +702,16 @@ JVM unit tests (`app/src/test`), deterministic via injected `Random(seed)`:
    - Playing: bombs hidden, `S`, `E`, path `●`.
    - GameOver/Solved: bombs revealed.
 8. Board dimensions match `side`.
+9. `shortestPathLength` returns `manhattan + 1` on an empty obstacle-free grid, `null` when the
+   target is enclosed, and the exact BFS length on a hand-built 3x3/4x4 fixture.
+10. `generateLevel` with a reachable `minDetour` returns a level whose independently computed
+    shortest path is `>= manhattan + 1 + minDetour` for every seed that can satisfy it.
+11. `generateLevel` with an unsatisfiable `minDetour` (larger than any simple path on the board)
+    still returns a level satisfying every hard invariant, and terminates.
+12. Escalation helpers: for each `startSide`/`startBombs`, `side(1)`/`bombs(1)` equal the start
+    values, `previewMillis(1) == 2000`, all four sequences are non-decreasing across levels
+    1..40, `side` never exceeds 8, `bombs` never exceeds `maxBombsFor(side)`, and
+    `previewMillis` never drops below 800.
 
 ### Controller
 
@@ -599,6 +739,19 @@ JVM unit tests (`app/src/test`), deterministic via injected `Random(seed)`:
 17. Tapping the origin endpoint after drawing a path clears it (path empty), costs no life, and
     does not change `moveCount`; the next tap may start from either endpoint.
 18. `getHighScore` fields: game id, difficulty string, score, duration.
+19. `startGame(Fixed, side, bombs)` → `getMaxRound() == 10`, `isEndless() == false`; level 1
+    uses the chosen `side`/`bombs`.
+20. `startGame(Endless, side, bombs)` → `getMaxRound() == null`, `isEndless() == true`;
+    level 1 uses the chosen `side`/`bombs` and `getPreviewMillis() == 2000`.
+21. `Endless`: clearing 10+ levels never returns `Solved`; `onLevelClearFinished` keeps
+    producing `Preview` with escalating `side`/`bombs` per §4.2.
+22. `Endless`: a failed end-check regenerates at the current difficulty (round and
+    `side`/`bombs` unchanged), then `onLevelClearFinished` escalates from that round.
+23. `Endless`: `clearedLevels`/`getHighScore().score` is the number of levels cleared and is not
+    capped at 10 (drive a small config with a scripted path for 12+ levels).
+24. `getHighScore().difficulty` formats `"fixed SxS bombs=N"` and
+    `"endless start SxS bombs=N"`; `duration` and `score` are populated in both modes.
+25. `reset()` keeps the selected mode and starting config, and returns to `Setup`.
 
 ### UI (optional instrumentation)
 
@@ -621,31 +774,50 @@ Run:
 Resolved by the latest requirements: endpoints are hidden during preview; a failed check
 regenerates a fresh level and never re-previews the old layout; there is no undo (tapping the
 origin endpoint clears the path); the path may start from either endpoint; the path is
-validated only when it connects the two endpoints.
+validated only when it connects the two endpoints; progression is selectable — `Fixed` (10
+constant levels) or `Endless` (escalating difficulty until 0 lives).
 
 Still to confirm:
 
 1. **Path semantics:** Is "retrace a specific path" meant as *any* bomb-free route between two
    cells (this spec), or must the player reproduce a solution path that was briefly shown?
-2. **Progression:** Should the chosen grid size/bombs stay fixed for 10 rounds (this spec), or
-   should each round add bombs / grow the grid?
-3. **Lives:** 3 lives for the whole session (this spec) vs. per level?
-4. **Bomb cap:** Is a 25% bomb cap acceptable, or should the user be allowed any count the
-   generator can solve?
+2. **Defaults:** Are 10 `Fixed` levels and 3 lives per run the desired defaults, or should they
+   be configurable at Setup?
+3. **Endless starting limits:** Should `Endless` allow starting at any `side` 4..8 (including
+   8x8), or clamp the starting side so the ramp is always felt (e.g. 4..6)?
+4. **Endless saturation:** Once `side = 8`, bombs are at the 25% cap, the detour target is 3
+   extra cells, and the preview is 800 ms (around level 13), this spec lets difficulty plateau
+   and the run continue until the player loses. Is a plateau acceptable, or should an unbounded
+   lever be added (shorter preview floor, wall-based generation to force ever-longer solutions,
+   or periodic extra bombs beyond the 25% cap)?
+5. **Preview shrink:** Is shrinking the Endless preview window (2000 ms → 800 ms) acceptable as
+   a memory lever, or should preview stay at 2000 ms and difficulty come only from side, bombs,
+   and required path length?
+6. **Scoring:** `HighScore` has no mode column, so `Fixed` and `Endless` runs share a list and
+   the difficulty string is the only discriminator. Should the leaderboard be split by mode, or
+   is the current single list acceptable?
 
 ---
 
 ## 15. Definition of Done
 
-- Setup allows choosing side and bomb count within the documented caps.
+- Setup allows choosing `Fixed` or `Endless`, plus the starting side and bomb count within the
+  documented caps.
 - Every generated level is solvable (BFS-verified) and the two endpoints are never adjacent
-  (Manhattan distance >= 2).
+  (Manhattan distance >= 2). The Endless length target is applied when possible and never breaks
+  these hard invariants.
+- `Fixed` keeps its configuration for 10 levels; `Endless` escalates side, bombs, required path
+  length, and preview time on each **cleared** level per §4.2, and never escalates on a failed
+  check.
 - Bombs display for the configured preview duration, then hide.
 - Taps and press-and-drag gestures both draw an orthogonal, non-repeating path from either
   endpoint to the other; drags extend the path without waiting for release.
 - A path is checked only when it connects the two endpoints. A crossing path costs a life and
-  generates a fresh level (new bombs/endpoints) with the same configuration; a clean path
-  clears the level. Tapping the origin endpoint clears the drawn path for a redraw.
-- Zero lives ends the game; ten cleared levels solves it.
-- High score is stored with the correct game id, score, duration, and config string.
+  generates a fresh level (new bombs/endpoints) at the same difficulty; a clean path clears the
+  level and, in `Endless`, escalates the next one. Tapping the origin endpoint clears the drawn
+  path for a redraw.
+- Zero lives ends the game in both modes. In `Fixed`, ten cleared levels solves it. In
+  `Endless`, there is no level cap and `Solved` never occurs; the score grows with every level
+  survived.
+- High score is stored with the correct game id, score, duration, and mode-aware config string.
 - Unit tests in section 13 pass; `assembleDebug` succeeds.

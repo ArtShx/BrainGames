@@ -14,7 +14,11 @@ class PerilousPathController(
     private val random: Random = Random.Default
 ) : GameController {
 
-    data class Config(val side: Int, val bombs: Int)
+    data class Config(
+        val mode: PerilousMode = PerilousMode.Fixed,
+        val side: Int,
+        val bombs: Int
+    )
 
     private var phase: PerilousPhase = PerilousPhase.Setup
     private var level: PerilousLevel? = null
@@ -42,9 +46,13 @@ class PerilousPathController(
         return GameSnapshot(boardState = initialBoard())
     }
 
-    fun startGame(side: Int, bombs: Int): GameSnapshot {
-        val newLevel = engine.generateLevel(side, bombs, random)
-        config = Config(side = side, bombs = bombs)
+    fun startGame(
+        mode: PerilousMode = PerilousMode.Fixed,
+        side: Int,
+        bombs: Int
+    ): GameSnapshot {
+        config = Config(mode = mode, side = side, bombs = bombs)
+        val newLevel = generateForLevel(1)
         level = newLevel
         path.clear()
         lives = engine.initialLives
@@ -177,8 +185,7 @@ class PerilousPathController(
     fun onFailureFinished(current: GameSnapshot): GameSnapshot {
         if (phase != PerilousPhase.Failed) return current
 
-        val config = requireNotNull(config) { "Game has no configuration" }
-        val newLevel = engine.generateLevel(config.side, config.bombs, random)
+        val newLevel = generateForLevel(round)
         level = newLevel
         path.clear()
         phase = PerilousPhase.Preview
@@ -194,7 +201,7 @@ class PerilousPathController(
         val level = level ?: return current
         if (phase != PerilousPhase.LevelClear) return current
 
-        if (round >= engine.maxRound) {
+        if (getMode() == PerilousMode.Fixed && round >= engine.maxRound) {
             phase = PerilousPhase.Solved
             statusText = "You solved all ${engine.maxRound} levels!"
             return current.copy(
@@ -207,8 +214,7 @@ class PerilousPathController(
         }
 
         round += 1
-        val config = requireNotNull(config) { "Game has no configuration" }
-        val newLevel = engine.generateLevel(config.side, config.bombs, random)
+        val newLevel = generateForLevel(round)
         this.level = newLevel
         path.clear()
         phase = PerilousPhase.Preview
@@ -229,7 +235,12 @@ class PerilousPathController(
             timestamp = System.currentTimeMillis(),
             gameReferenceId = GameType.PerilousPath.toString(),
             duration = getElapsedTime(),
-            difficulty = config?.let { "${it.side}x${it.side} bombs=${it.bombs}" } ?: "Default"
+            difficulty = config?.let {
+                when (it.mode) {
+                    PerilousMode.Fixed -> "fixed ${it.side}x${it.side} bombs=${it.bombs}"
+                    PerilousMode.Endless -> "endless start ${it.side}x${it.side} bombs=${it.bombs}"
+                }
+            } ?: "Default"
         )
     }
 
@@ -239,13 +250,25 @@ class PerilousPathController(
     fun getClearedLevels(): Int = clearedLevels
     fun getStatusText(): String = statusText
     fun getConfig(): Config? = config
+    fun getMode(): PerilousMode = config?.mode ?: PerilousMode.Fixed
+    fun isEndless(): Boolean = getMode() == PerilousMode.Endless
+    fun getCurrentSide(): Int = level?.side ?: config?.side ?: 4
+    fun getCurrentBombs(): Int = level?.bombs?.size ?: config?.bombs ?: 1
     fun getLevel(): PerilousLevel? = level
     fun getPath(): List<BoardCoordinate> = path.toList()
     fun isPreviewActive(): Boolean = phase == PerilousPhase.Preview
-    fun getPreviewMillis(): Long = engine.previewMillis
+    fun getPreviewMillis(): Long = engine.previewMillisFor(getMode(), maxOf(round, 1))
     fun getLevelClearMillis(): Long = engine.levelClearMillis
     fun getFailureMillis(): Long = engine.failureMillis
-    fun getMaxRound(): Int = engine.maxRound
+    fun getMaxRound(): Int? = if (getMode() == PerilousMode.Fixed) engine.maxRound else null
+
+    private fun generateForLevel(levelNumber: Int): PerilousLevel {
+        val config = requireNotNull(config) { "Game has no configuration" }
+        val side = engine.sideFor(config.mode, config.side, levelNumber)
+        val bombs = engine.bombsFor(config.mode, config.side, config.bombs, levelNumber)
+        val minDetour = engine.minDetourFor(config.mode, levelNumber)
+        return engine.generateLevel(side, bombs, minDetour, random)
+    }
 
     private fun areAdjacent(a: BoardCoordinate, b: BoardCoordinate): Boolean =
         engine.manhattanDistance(a, b) == 1

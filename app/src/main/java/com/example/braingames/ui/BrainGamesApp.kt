@@ -213,6 +213,7 @@ fun GameScreen(
                     PerilousPathBoard(
                         boardState = snapshot.boardState,
                         phase = viewModel.getPhase(),
+                        mode = viewModel.getMode(),
                         round = viewModel.getPerilousRound(),
                         maxRound = viewModel.getPerilousMaxRound(),
                         lives = viewModel.getPerilousLives(),

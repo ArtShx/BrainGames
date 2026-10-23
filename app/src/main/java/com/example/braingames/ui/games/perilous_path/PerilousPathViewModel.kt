@@ -6,6 +6,7 @@ import com.example.braingames.core.GameRuleEngine
 import com.example.braingames.core.GameSnapshot
 import com.example.braingames.core.GameType
 import com.example.braingames.games.factory.GameFactory
+import com.example.braingames.games.perilous_path.PerilousMode
 import com.example.braingames.games.perilous_path.PerilousPathController
 import com.example.braingames.games.perilous_path.PerilousPathEngine
 import com.example.braingames.games.perilous_path.PerilousPhase
@@ -25,9 +26,9 @@ class PerilousPathViewModel(
     override val _snapshot = MutableStateFlow(GameSnapshot(boardState = controller.initialBoard()))
     override val snapshot: StateFlow<GameSnapshot> = _snapshot.asStateFlow()
 
-    fun startGame(side: Int, bombs: Int) {
+    fun startGame(mode: PerilousMode, side: Int, bombs: Int) {
         resetTimer()
-        _snapshot.value = controller.startGame(side, bombs)
+        _snapshot.value = controller.startGame(mode, side, bombs)
         startTimer()
     }
 
@@ -67,7 +68,9 @@ class PerilousPathViewModel(
     fun getPerilousRound(): Int = controller.getRound()
     fun getPerilousLives(): Int = controller.getLives()
     fun getPerilousStatusText(): String = controller.getStatusText()
-    fun getPerilousMaxRound(): Int = controller.getMaxRound()
+    fun getPerilousMaxRound(): Int? = controller.getMaxRound()
+    fun getMode(): PerilousMode = controller.getMode()
+    fun isEndless(): Boolean = controller.isEndless()
     fun getPreviewMillis(): Long = controller.getPreviewMillis()
     fun getLevelClearMillis(): Long = controller.getLevelClearMillis()
     fun getFailureMillis(): Long = controller.getFailureMillis()

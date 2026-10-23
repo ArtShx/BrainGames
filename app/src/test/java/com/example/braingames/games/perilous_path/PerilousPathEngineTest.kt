@@ -4,6 +4,7 @@ import com.example.braingames.core.BoardCoordinate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,7 +41,11 @@ class PerilousPathEngineTest {
         for (side in 4..8) {
             for (bombCount in listOf(1, engine.maxBombsFor(side))) {
                 for (seed in 0 until 100) {
-                    val level = engine.generateLevel(side, bombCount, Random(seed))
+                    val level = engine.generateLevel(
+                        side = side,
+                        bombCount = bombCount,
+                        random = Random(seed)
+                    )
                     val label = "side=$side bombs=$bombCount seed=$seed"
 
                     assertEquals(label, bombCount, level.bombs.size)
@@ -133,6 +138,120 @@ class PerilousPathEngineTest {
         assertEquals("X", board.cellAt(1, 1).value)
         assertEquals("S", board.cellAt(0, 2).value)
         assertEquals("E", board.cellAt(2, 2).value)
+    }
+
+    @Test
+    fun shortestPathLength_countsCellsAndHandlesBlockedRoutes() {
+        val start = BoardCoordinate(0, 0)
+        val end = BoardCoordinate(0, 2)
+
+        assertEquals(3, engine.shortestPathLength(4, start, end, emptySet()))
+        assertEquals(5, engine.shortestPathLength(4, start, end, setOf(BoardCoordinate(0, 1))))
+        assertNull(
+            engine.shortestPathLength(
+                4,
+                start,
+                end,
+                setOf(BoardCoordinate(0, 1), BoardCoordinate(1, 0))
+            )
+        )
+    }
+
+    @Test
+    fun generateLevel_honoursReachableMinDetour() {
+        var satisfied = 0
+
+        for (seed in 0 until 50) {
+            val level = engine.generateLevel(
+                side = 5,
+                bombCount = 4,
+                minDetour = 1,
+                random = Random(seed)
+            )
+            val label = "seed=$seed"
+
+            assertEquals(label, 4, level.bombs.size)
+            assertEquals(label, 5, level.side)
+            assertTrue(label, engine.manhattanDistance(level.start, level.end) >= 2)
+            assertTrue(label, engine.hasPath(level.side, level.start, level.end, level.bombs))
+
+            val shortest = engine.shortestPathLength(
+                level.side,
+                level.start,
+                level.end,
+                level.bombs
+            )
+            val required = engine.manhattanDistance(level.start, level.end) + 1 + 1
+            if (shortest != null && shortest >= required) satisfied += 1
+        }
+
+        assertTrue("no seed met the detour target", satisfied > 0)
+    }
+
+    @Test
+    fun generateLevel_unsatisfiableMinDetourStillReturnsValidLevel() {
+        val level = engine.generateLevel(
+            side = 4,
+            bombCount = 4,
+            minDetour = 100,
+            random = Random(7)
+        )
+
+        assertEquals(4, level.side)
+        assertEquals(4, level.bombs.size)
+        assertTrue(engine.manhattanDistance(level.start, level.end) >= 2)
+        assertTrue(engine.hasPath(level.side, level.start, level.end, level.bombs))
+    }
+
+    @Test
+    fun escalationSchedule_matchesDocumentedFormulasAndCaps() {
+        for (startSide in 4..8) {
+            for (startBombs in listOf(1, engine.maxBombsFor(startSide))) {
+                var previousSide = 0
+                var previousBombs = 0
+                var previousPreview = Long.MAX_VALUE
+
+                for (level in 1..40) {
+                    val side = engine.sideFor(PerilousMode.Endless, startSide, level)
+                    val bombs =
+                        engine.bombsFor(PerilousMode.Endless, startSide, startBombs, level)
+                    val preview = engine.previewMillisFor(PerilousMode.Endless, level)
+
+                    assertTrue(side in startSide..8)
+                    assertTrue(bombs in 1..engine.maxBombsFor(side))
+                    assertTrue(side >= previousSide)
+                    assertTrue(bombs >= previousBombs)
+                    assertTrue(preview <= previousPreview)
+                    assertTrue(preview >= 800L)
+
+                    previousSide = side
+                    previousBombs = bombs
+                    previousPreview = preview
+                }
+            }
+        }
+
+        assertEquals(4, engine.sideFor(PerilousMode.Endless, 4, 1))
+        assertEquals(4, engine.sideFor(PerilousMode.Endless, 4, 3))
+        assertEquals(5, engine.sideFor(PerilousMode.Endless, 4, 4))
+        assertEquals(8, engine.sideFor(PerilousMode.Endless, 8, 1))
+        assertEquals(8, engine.sideFor(PerilousMode.Endless, 4, 13))
+
+        assertEquals(1, engine.bombsFor(PerilousMode.Endless, 4, 1, 1))
+        assertEquals(4, engine.bombsFor(PerilousMode.Endless, 4, 1, 4))
+
+        assertEquals(0, engine.minDetourFor(PerilousMode.Endless, 1))
+        assertEquals(1, engine.minDetourFor(PerilousMode.Endless, 3))
+        assertEquals(3, engine.minDetourFor(PerilousMode.Endless, 9))
+
+        assertEquals(2000L, engine.previewMillisFor(PerilousMode.Endless, 1))
+        assertEquals(1850L, engine.previewMillisFor(PerilousMode.Endless, 2))
+        assertEquals(800L, engine.previewMillisFor(PerilousMode.Endless, 9))
+
+        assertEquals(4, engine.sideFor(PerilousMode.Fixed, 4, 20))
+        assertEquals(4, engine.bombsFor(PerilousMode.Fixed, 4, 4, 20))
+        assertEquals(0, engine.minDetourFor(PerilousMode.Fixed, 20))
+        assertEquals(2000L, engine.previewMillisFor(PerilousMode.Fixed, 20))
     }
 
     private fun testHasPath(level: PerilousLevel): Boolean {

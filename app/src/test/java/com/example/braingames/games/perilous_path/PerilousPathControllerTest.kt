@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -213,7 +214,7 @@ class PerilousPathControllerTest {
         assertEquals(engine.initialLives - 1, controller.getLives())
         assertEquals(PerilousPhase.Failed, controller.getPhase())
         assertEquals(oldLevel, controller.getLevel())
-        assertTrue(snapshot.isMistake)
+        assertEquals(true, snapshot.isMistake)
         assertEquals(1, controller.getRound())
         assertTrue(controller.getPath().any { it in oldLevel.bombs })
         val revealed = snapshot.boardState.cells.flatten().count { it.value == "X" }
@@ -329,7 +330,7 @@ class PerilousPathControllerTest {
         val highScore = controller.getHighScore()
 
         assertEquals("PerilousPath", highScore.gameReferenceId)
-        assertEquals("6x6 bombs=9", highScore.difficulty)
+        assertEquals("fixed 6x6 bombs=9", highScore.difficulty)
         assertEquals(1, highScore.score)
         assertTrue(highScore.duration >= 0)
     }
@@ -348,12 +349,120 @@ class PerilousPathControllerTest {
         assertEquals(4, snapshot.boardState.rows)
     }
 
+    @Test
+    fun endless_startsWithSelectedConfigAndNoRoundCap() {
+        val controller = PerilousPathController(engine, Random(20))
+
+        controller.startGame(PerilousMode.Endless, side = 5, bombs = 2)
+
+        assertEquals(PerilousMode.Endless, controller.getMode())
+        assertTrue(controller.isEndless())
+        assertNull(controller.getMaxRound())
+        assertEquals(5, controller.getCurrentSide())
+        assertEquals(2, controller.getCurrentBombs())
+        assertEquals(5, controller.getLevel()!!.side)
+        assertEquals(2, controller.getLevel()!!.bombs.size)
+        assertEquals(2000L, controller.getPreviewMillis())
+    }
+
+    @Test
+    fun endless_neverSolvesAndEscalatesOnEveryClearedLevel() {
+        val controller = PerilousPathController(engine, Random(21))
+        var snapshot = startPlaying(
+            controller,
+            side = 4,
+            bombs = 1,
+            mode = PerilousMode.Endless
+        )
+
+        repeat(12) { index ->
+            if (controller.getPhase() == PerilousPhase.Preview) {
+                snapshot = controller.onPreviewFinished(snapshot)
+                val previewLevel = controller.getLevel()!!
+                snapshot = controller.onCellTap(
+                    snapshot,
+                    previewLevel.start.row,
+                    previewLevel.start.col
+                )
+            }
+            val level = controller.getLevel()!!
+            val expectedSide = engine.sideFor(PerilousMode.Endless, 4, index + 1)
+            val expectedBombs = engine.bombsFor(PerilousMode.Endless, 4, 1, index + 1)
+            assertEquals(expectedSide, level.side)
+            assertEquals(expectedBombs, level.bombs.size)
+
+            snapshot = tapPath(controller, snapshot, safePath(level))
+            assertEquals(PerilousPhase.LevelClear, controller.getPhase())
+            snapshot = controller.onLevelClearFinished(snapshot)
+            assertNotEquals(PerilousPhase.Solved, controller.getPhase())
+        }
+
+        assertEquals(13, controller.getRound())
+        assertEquals(12, controller.getClearedLevels())
+        assertEquals(PerilousPhase.Preview, controller.getPhase())
+        assertEquals(12, controller.getHighScore().score)
+        assertEquals("endless start 4x4 bombs=1", controller.getHighScore().difficulty)
+    }
+
+    @Test
+    fun endless_failureKeepsDifficultyButClearEscalates() {
+        val controller = PerilousPathController(engine, Random(22))
+        var snapshot = startPlaying(
+            controller,
+            side = 4,
+            bombs = 4,
+            mode = PerilousMode.Endless
+        )
+        val failedLevel = controller.getLevel()!!
+        val crossing = crossingPath(failedLevel)
+        assertNotNull(crossing)
+
+        snapshot = tapPath(controller, snapshot, crossing!!)
+        assertEquals(PerilousPhase.Failed, controller.getPhase())
+        assertEquals(1, controller.getRound())
+
+        snapshot = controller.onFailureFinished(snapshot)
+        assertEquals(1, controller.getRound())
+        assertEquals(failedLevel.side, controller.getLevel()!!.side)
+        assertEquals(failedLevel.bombs.size, controller.getLevel()!!.bombs.size)
+
+        snapshot = controller.onPreviewFinished(snapshot)
+        val level = controller.getLevel()!!
+        snapshot = controller.onCellTap(snapshot, level.start.row, level.start.col)
+        snapshot = tapPath(controller, snapshot, safePath(level))
+        snapshot = controller.onLevelClearFinished(snapshot)
+
+        assertEquals(2, controller.getRound())
+        assertEquals(
+            engine.sideFor(PerilousMode.Endless, 4, 2),
+            controller.getLevel()!!.side
+        )
+        assertEquals(
+            engine.bombsFor(PerilousMode.Endless, 4, 4, 2),
+            controller.getLevel()!!.bombs.size
+        )
+    }
+
+    @Test
+    fun previewMillis_isFixedForFixedAndShrinksInEndless() {
+        val controller = PerilousPathController(engine, Random(23))
+        controller.startGame(PerilousMode.Fixed, side = 5, bombs = 3)
+        assertEquals(2000L, controller.getPreviewMillis())
+
+        assertEquals(2000L, engine.previewMillisFor(PerilousMode.Fixed, 30))
+        assertEquals(2000L, engine.previewMillisFor(PerilousMode.Endless, 1))
+        assertEquals(1850L, engine.previewMillisFor(PerilousMode.Endless, 2))
+        assertEquals(800L, engine.previewMillisFor(PerilousMode.Endless, 9))
+        assertEquals(800L, engine.previewMillisFor(PerilousMode.Endless, 40))
+    }
+
     private fun startPlaying(
         controller: PerilousPathController,
         side: Int = 4,
-        bombs: Int = 4
+        bombs: Int = 4,
+        mode: PerilousMode = PerilousMode.Fixed
     ): GameSnapshot {
-        var snapshot = controller.startGame(side, bombs)
+        var snapshot = controller.startGame(mode, side, bombs)
         snapshot = controller.onPreviewFinished(snapshot)
         val origin = controller.getLevel()!!.start
         return controller.onCellTap(snapshot, origin.row, origin.col)
