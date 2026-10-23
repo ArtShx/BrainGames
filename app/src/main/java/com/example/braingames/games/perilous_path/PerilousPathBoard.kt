@@ -1,6 +1,8 @@
 package com.example.braingames.games.perilous_path
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.SoundPool
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -24,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +74,7 @@ fun PerilousPathBoard(
     onPreviewFinished: () -> Unit,
     onFailureFinished: () -> Unit,
     onLevelClearFinished: () -> Unit,
+    onEndRun: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -85,8 +89,9 @@ fun PerilousPathBoard(
             )
             .build()
     }
-    val tapSound = remember { soundPool.load(context, R.raw.simon1, 1) }
-    val dragSound = remember { soundPool.load(context, R.raw.simon2, 1) }
+    val audioManager = remember {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
     val roundClearSound = remember { soundPool.load(context, R.raw.up, 1) }
 
     DisposableEffect(Unit) {
@@ -143,15 +148,24 @@ fun PerilousPathBoard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = if (mode == PerilousMode.Endless) "Level $round" else "Round $round/$maxRound",
+                text = if (mode == PerilousMode.Fixed) "Round $round/$maxRound" else "Level $round",
                 style = MaterialTheme.typography.labelLarge,
                 color = TextDim
             )
-            Text(
-                text = "Lives $lives",
-                style = MaterialTheme.typography.labelLarge,
-                color = TextDim
-            )
+            if (mode == PerilousMode.Infinite) {
+                TextButton(
+                    onClick = onEndRun,
+                    modifier = Modifier.testTag("end_run_button")
+                ) {
+                    Text("End run", style = MaterialTheme.typography.labelLarge)
+                }
+            } else {
+                Text(
+                    text = "Lives $lives",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextDim
+                )
+            }
         }
 
         Spacer(modifier = Modifier.weight(1f))
@@ -190,12 +204,12 @@ fun PerilousPathBoard(
                         while (row != to.first) {
                             row += if (to.first > row) 1 else -1
                             currentOnCellTap(row, col)
-                            soundPool.play(dragSound, 1f, 1f, 0, 0, 1f)
+                            audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
                         }
                         while (col != to.second) {
                             col += if (to.second > col) 1 else -1
                             currentOnCellTap(row, col)
-                            soundPool.play(dragSound, 1f, 1f, 0, 0, 1f)
+                            audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
                         }
                     }
 
@@ -204,7 +218,7 @@ fun PerilousPathBoard(
                         var lastCell = cellAt(down.position)
                         lastCell?.let {
                             currentOnCellTap(it.first, it.second)
-                            soundPool.play(tapSound, 1f, 1f, 0, 0, 1f)
+                            audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
                         }
                         down.consume()
 
@@ -221,7 +235,7 @@ fun PerilousPathBoard(
                                 val previous = lastCell
                                 if (previous == null) {
                                     currentOnCellTap(cell.first, cell.second)
-                                    soundPool.play(dragSound, 1f, 1f, 0, 0, 1f)
+                                    audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
                                 } else {
                                     emitSteps(previous, cell)
                                 }
@@ -383,16 +397,17 @@ private fun PerilousSetup(
             }
         }
         Text(
-            text = if (selectedMode == PerilousMode.Endless) {
-                "Difficulty rises every level. Survive as long as you can."
-            } else {
-                "10 levels at a fixed difficulty."
+            text = when (selectedMode) {
+                PerilousMode.Fixed -> "10 levels at a fixed difficulty."
+                PerilousMode.Endless -> "Difficulty rises every level. Survive as long as you can."
+                PerilousMode.Infinite ->
+                    "No lives. Clearing a level raises the difficulty; a bomb lowers it by one."
             },
             style = MaterialTheme.typography.bodySmall
         )
 
         Text(
-            text = if (selectedMode == PerilousMode.Endless) "Starting grid size" else "Grid size",
+            text = if (selectedMode == PerilousMode.Fixed) "Grid size" else "Starting grid size",
             style = MaterialTheme.typography.titleSmall
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -421,7 +436,7 @@ private fun PerilousSetup(
         }
 
         Text(
-            text = if (selectedMode == PerilousMode.Endless) "Starting bombs" else "Bombs",
+            text = if (selectedMode == PerilousMode.Fixed) "Bombs" else "Starting bombs",
             style = MaterialTheme.typography.titleSmall
         )
         Row(

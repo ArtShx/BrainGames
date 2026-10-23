@@ -37,6 +37,11 @@ class PerilousPathViewModel(
         resetTimer()
     }
 
+    fun endInfiniteRun() {
+        onGameFinished()
+        onReset()
+    }
+
     override fun onCellTap(row: Int, col: Int): MutableStateFlow<GameSnapshot> {
         _snapshot.value = controller.onCellTap(_snapshot.value, row, col)
         if (controller.getPhase() == PerilousPhase.GameOver) {

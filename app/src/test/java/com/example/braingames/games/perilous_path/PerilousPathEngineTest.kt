@@ -254,6 +254,85 @@ class PerilousPathEngineTest {
         assertEquals(2000L, engine.previewMillisFor(PerilousMode.Fixed, 20))
     }
 
+    @Test
+    fun infiniteMode_escalatesLikeEndless() {
+        for (level in 1..40) {
+            assertEquals(
+                engine.sideFor(PerilousMode.Endless, 4, level),
+                engine.sideFor(PerilousMode.Infinite, 4, level)
+            )
+            assertEquals(
+                engine.bombsFor(PerilousMode.Endless, 4, 1, level),
+                engine.bombsFor(PerilousMode.Infinite, 4, 1, level)
+            )
+            assertEquals(
+                engine.minDetourFor(PerilousMode.Endless, level),
+                engine.minDetourFor(PerilousMode.Infinite, level)
+            )
+            assertEquals(
+                engine.previewMillisFor(PerilousMode.Endless, level),
+                engine.previewMillisFor(PerilousMode.Infinite, level)
+            )
+            assertEquals(
+                engine.difficultyRating(PerilousMode.Endless, 4, 1, level),
+                engine.difficultyRating(PerilousMode.Infinite, 4, 1, level)
+            )
+        }
+    }
+
+    @Test
+    fun difficultyRating_matchesDocumentedExamples() {
+        assertEquals(10, engine.difficultyRating(PerilousMode.Fixed, 4, 1, 1))
+        assertEquals(60, engine.difficultyRating(PerilousMode.Fixed, 8, 16, 1))
+        assertEquals(100, engine.difficultyRating(PerilousMode.Endless, 4, 1, 16))
+    }
+
+    @Test
+    fun difficultyRating_isConstantAcrossFixedLevels() {
+        for (startSide in 4..8) {
+            for (startBombs in listOf(1, engine.maxBombsFor(startSide))) {
+                val expected = engine.difficultyRating(PerilousMode.Fixed, startSide, startBombs, 1)
+                for (level in 1..10) {
+                    assertEquals(
+                        "side=$startSide bombs=$startBombs level=$level",
+                        expected,
+                        engine.difficultyRating(PerilousMode.Fixed, startSide, startBombs, level)
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun difficultyRating_neverDecreasesInEndlessAndReachesCeiling() {
+        for (startSide in 4..8) {
+            for (startBombs in listOf(1, engine.maxBombsFor(startSide))) {
+                var previous = 0
+                for (level in 1..40) {
+                    val rating =
+                        engine.difficultyRating(PerilousMode.Endless, startSide, startBombs, level)
+                    val label = "side=$startSide bombs=$startBombs level=$level"
+                    assertTrue(label, rating in 1..100)
+                    assertTrue(label, rating >= previous)
+                    previous = rating
+                }
+                assertEquals(
+                    "side=$startSide bombs=$startBombs did not saturate",
+                    100,
+                    previous
+                )
+            }
+        }
+    }
+
+    @Test
+    fun difficultyRating_treatsNonPositiveLevelAsFirstLevel() {
+        assertEquals(
+            engine.difficultyRating(PerilousMode.Endless, 4, 1, 1),
+            engine.difficultyRating(PerilousMode.Endless, 4, 1, 0)
+        )
+    }
+
     private fun testHasPath(level: PerilousLevel): Boolean {
         val visited = mutableSetOf(level.start)
         val queue = ArrayDeque<BoardCoordinate>()

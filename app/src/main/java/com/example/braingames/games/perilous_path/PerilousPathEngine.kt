@@ -9,6 +9,7 @@ import com.example.braingames.core.GameType
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 enum class PerilousPhase {
@@ -23,7 +24,8 @@ enum class PerilousPhase {
 
 enum class PerilousMode {
     Fixed,
-    Endless
+    Endless,
+    Infinite
 }
 
 data class PerilousLevel(
@@ -65,6 +67,32 @@ class PerilousPathEngine : GameRuleEngine {
         if (mode == PerilousMode.Fixed) return previewMillis
         val effectiveLevel = max(level, 1)
         return max(MIN_PREVIEW_MILLIS, previewMillis - PREVIEW_DECREASE_MILLIS * (effectiveLevel - 1))
+    }
+
+    // 1..100 difficulty rating for level `level` of a run started with the given Setup values.
+    // Non-decreasing in `level`; constant across levels in Fixed mode.
+    fun difficultyRating(
+        mode: PerilousMode,
+        startSide: Int,
+        startBombs: Int,
+        level: Int
+    ): Int {
+        val effectiveLevel = max(level, 1)
+        val sizeFactor = ((sideFor(mode, startSide, effectiveLevel) - RATING_MIN_SIDE).toDouble() /
+            (MAX_SIDE - RATING_MIN_SIDE)).coerceIn(0.0, 1.0)
+        val bombFactor = (bombsFor(mode, startSide, startBombs, effectiveLevel).toDouble() /
+            maxBombsFor(startSide)).coerceIn(0.0, 1.0)
+        val detourFactor = (minDetourFor(mode, effectiveLevel).toDouble() /
+            MAX_DETOUR).coerceIn(0.0, 1.0)
+        val memoryFactor = ((previewMillis - previewMillisFor(mode, effectiveLevel)).toDouble() /
+            (previewMillis - MIN_PREVIEW_MILLIS)).coerceIn(0.0, 1.0)
+
+        return (sizeFactor * RATING_WEIGHT_SIZE +
+            bombFactor * RATING_WEIGHT_BOMBS +
+            detourFactor * RATING_WEIGHT_DETOUR +
+            memoryFactor * RATING_WEIGHT_PREVIEW)
+            .roundToInt()
+            .coerceIn(1, 100)
     }
 
     fun generateLevel(
@@ -238,5 +266,10 @@ class PerilousPathEngine : GameRuleEngine {
         const val MAX_DETOUR = 3
         const val MIN_PREVIEW_MILLIS = 800L
         const val PREVIEW_DECREASE_MILLIS = 150L
+        const val RATING_MIN_SIDE = 4
+        const val RATING_WEIGHT_SIZE = 20.0
+        const val RATING_WEIGHT_BOMBS = 40.0
+        const val RATING_WEIGHT_DETOUR = 25.0
+        const val RATING_WEIGHT_PREVIEW = 15.0
     }
 }

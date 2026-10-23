@@ -148,6 +148,18 @@ class PerilousPathController(
         }
 
         if (path.any { it in level.bombs }) {
+            if (getMode() == PerilousMode.Infinite) {
+                round = maxOf(1, round - 1)
+                phase = PerilousPhase.Failed
+                statusText = "Path crossed a bomb! Difficulty fell to level $round."
+                return current.copy(
+                    boardState = engine.createBoard(level, phase, path, revealBombs = true),
+                    moveCount = nextMoveCount,
+                    gameResult = GameResult.InProgress,
+                    isMistake = true
+                )
+            }
+
             lives -= 1
 
             if (lives <= 0) {
@@ -239,6 +251,7 @@ class PerilousPathController(
                 when (it.mode) {
                     PerilousMode.Fixed -> "fixed ${it.side}x${it.side} bombs=${it.bombs}"
                     PerilousMode.Endless -> "endless start ${it.side}x${it.side} bombs=${it.bombs}"
+                    PerilousMode.Infinite -> "infinite start ${it.side}x${it.side} bombs=${it.bombs}"
                 }
             } ?: "Default"
         )
@@ -252,6 +265,7 @@ class PerilousPathController(
     fun getConfig(): Config? = config
     fun getMode(): PerilousMode = config?.mode ?: PerilousMode.Fixed
     fun isEndless(): Boolean = getMode() == PerilousMode.Endless
+    fun isInfinite(): Boolean = getMode() == PerilousMode.Infinite
     fun getCurrentSide(): Int = level?.side ?: config?.side ?: 4
     fun getCurrentBombs(): Int = level?.bombs?.size ?: config?.bombs ?: 1
     fun getLevel(): PerilousLevel? = level

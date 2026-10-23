@@ -456,6 +456,90 @@ class PerilousPathControllerTest {
         assertEquals(800L, engine.previewMillisFor(PerilousMode.Endless, 40))
     }
 
+    @Test
+    fun infinite_hasNoLivesAndBombCrossingLowersDifficultyByOneLevel() {
+        val controller = PerilousPathController(engine, Random(30))
+        var snapshot = startPlaying(
+            controller,
+            side = 4,
+            bombs = 1,
+            mode = PerilousMode.Infinite
+        )
+
+        assertEquals(PerilousMode.Infinite, controller.getMode())
+        assertTrue(controller.isInfinite())
+        assertFalse(controller.isEndless())
+        assertNull(controller.getMaxRound())
+
+        // Clear three levels so the next level is above the starting difficulty.
+        repeat(3) {
+            snapshot = tapPath(controller, snapshot, safePath(controller.getLevel()!!))
+            snapshot = controller.onLevelClearFinished(snapshot)
+            snapshot = controller.onPreviewFinished(snapshot)
+            val origin = controller.getLevel()!!.start
+            snapshot = controller.onCellTap(snapshot, origin.row, origin.col)
+        }
+        assertEquals(4, controller.getRound())
+        assertEquals(5, controller.getLevel()!!.side)
+        val clearedBefore = controller.getClearedLevels()
+
+        val crossing = crossingPath(controller.getLevel()!!)
+        assertNotNull(crossing)
+        snapshot = tapPath(controller, snapshot, crossing!!)
+
+        assertEquals(PerilousPhase.Failed, controller.getPhase())
+        assertFalse(controller.isGameOver())
+        assertEquals(3, controller.getRound())
+        assertEquals(engine.initialLives, controller.getLives())
+        assertEquals(clearedBefore, controller.getClearedLevels())
+
+        snapshot = controller.onFailureFinished(snapshot)
+        assertEquals(PerilousPhase.Preview, controller.getPhase())
+        assertEquals(3, controller.getRound())
+        assertEquals(
+            engine.sideFor(PerilousMode.Infinite, 4, 3),
+            controller.getLevel()!!.side
+        )
+        assertEquals(
+            engine.bombsFor(PerilousMode.Infinite, 4, 1, 3),
+            controller.getLevel()!!.bombs.size
+        )
+    }
+
+    @Test
+    fun infinite_bombAtFirstLevelKeepsLevelOne() {
+        val controller = PerilousPathController(engine, Random(31))
+        var snapshot = startPlaying(
+            controller,
+            side = 4,
+            bombs = 4,
+            mode = PerilousMode.Infinite
+        )
+        val crossing = crossingPath(controller.getLevel()!!)
+        assertNotNull(crossing)
+
+        snapshot = tapPath(controller, snapshot, crossing!!)
+        assertEquals(PerilousPhase.Failed, controller.getPhase())
+        assertFalse(controller.isGameOver())
+        assertEquals(1, controller.getRound())
+
+        snapshot = controller.onFailureFinished(snapshot)
+        assertEquals(1, controller.getRound())
+        assertEquals(4, controller.getLevel()!!.side)
+        assertEquals(4, controller.getLevel()!!.bombs.size)
+    }
+
+    @Test
+    fun infinite_highScoreUsesInfiniteDifficultyString() {
+        val controller = PerilousPathController(engine, Random(32))
+        startPlaying(controller, side = 4, bombs = 1, mode = PerilousMode.Infinite)
+
+        val highScore = controller.getHighScore()
+
+        assertEquals("infinite start 4x4 bombs=1", highScore.difficulty)
+        assertEquals(0, highScore.score)
+    }
+
     private fun startPlaying(
         controller: PerilousPathController,
         side: Int = 4,
