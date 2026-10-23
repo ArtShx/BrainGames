@@ -14,9 +14,6 @@ import com.example.braingames.database.dao.GameMetadataDao
 import com.example.braingames.database.dao.HighScoreDao
 import com.example.braingames.database.entity.GameMetadata
 import com.example.braingames.database.entity.HighScore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
 @Database(entities = [HighScore::class, GameMetadata::class], version = 1)
@@ -36,7 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "my_database"
                 )
-                    .addCallback(AppDatabaseCallback(context))
+                    .addCallback(AppDatabaseCallback())
                     .setQueryCallback({ sqlQuery, bindArgs ->
                         println("SQL Query: $sqlQuery SQL Args: $bindArgs")
                     }, Executors.newSingleThreadExecutor())
@@ -47,26 +44,19 @@ abstract class AppDatabase : RoomDatabase() {
         }
     }
 
-    class AppDatabaseCallback(
-        private val context: Context
-    ) : Callback() {
+    class AppDatabaseCallback : Callback() {
 
-        override fun onCreate(db: SupportSQLiteDatabase) {
-            super.onCreate(db)
-            CoroutineScope(Dispatchers.IO).launch {
-                populateDatabase(getDatabase(context))
-            }
-        }
-
-        suspend fun populateDatabase(db: AppDatabase) {
-            val gameDao = db.gameMetadataDao()
+        override fun onOpen(db: SupportSQLiteDatabase) {
+            super.onOpen(db)
+            // `high_scores.gameReferenceId` references `game_metadata.gameId`, so every
+            // GameType needs a row before any score is inserted. Seeding only onCreate left
+            // databases created before a game was added without its metadata row, which made
+            // score inserts fail with FOREIGN KEY constraint failed.
             for (gameType in GameType.entries) {
-                gameDao.insert(
-                    GameMetadata(
-                        gameId = gameType,
-                        gameName = gameType.toString(),
-                        description = null
-                    )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO game_metadata (gameId, gameName, description) " +
+                        "VALUES (?, ?, NULL)",
+                    arrayOf(gameType.name, gameType.toString())
                 )
             }
         }

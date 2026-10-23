@@ -57,9 +57,10 @@ abstract class BaseGameViewModel : ViewModel() {
     }
 
     fun onGameFinished() {
+        // Capture before launching: callers may reset the controller right after this call.
+        val highScore = controller.getHighScore()
         viewModelScope.launch(Dispatchers.IO) {
-            var db = AppDatabase.getDatabase(context)
-            db.highScoreDao().insertScore(controller.getHighScore())
+            AppDatabase.getDatabase(context).highScoreDao().insertScore(highScore)
         }
     }
 
