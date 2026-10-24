@@ -13,10 +13,31 @@ class GameNavigationTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun selecting_memory_opens_game_screen() {
+    fun selecting_memory_opens_setup_screen() {
         composeRule.onNodeWithTag("play_Memory").performClick()
-        composeRule.onNodeWithText("Memory").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("mode_fixed").assertIsDisplayed()
+        composeRule.onNodeWithTag("mode_endless").assertIsDisplayed()
+        composeRule.onNodeWithTag("mode_infinite").assertIsDisplayed()
+        composeRule.onNodeWithTag("start_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun starting_fixed_memory_shows_first_round() {
+        composeRule.onNodeWithTag("play_Memory").performClick()
+        composeRule.onNodeWithTag("start_button").performClick()
+
         composeRule.onNodeWithText("Round 1/10").assertIsDisplayed()
-        composeRule.onNodeWithText("Hearts: 3").assertIsDisplayed()
+        composeRule.onNodeWithText("Lives 3").assertIsDisplayed()
+    }
+
+    @Test
+    fun starting_endless_memory_shows_first_level() {
+        composeRule.onNodeWithTag("play_Memory").performClick()
+        composeRule.onNodeWithTag("mode_endless").performClick()
+        composeRule.onNodeWithTag("start_button").performClick()
+
+        composeRule.onNodeWithText("Level 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Lives 3").assertIsDisplayed()
     }
 }

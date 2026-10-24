@@ -409,6 +409,13 @@ fun createBoard(
 `revealBombs = phase == Preview || phase == Failed || phase == LevelClear ||
 phase == GameOver || phase == Solved` (every phase except `Setup` and `Playing`).
 
+`CellState.isSelected` is set on `path.first()` (the origin the user tapped) while a path
+exists, and is false otherwise. `PerilousPathBoard` renders the selected orb from this field.
+Besides being semantically correct, this makes the `BoardState` differ when a path starts or
+clears even though the origin's display token stays `S`/`E`. Without it, `MutableStateFlow`
+would drop the structurally equal `GameSnapshot` and the UI would not repaint the selection
+(the tapped endpoint would look unselected until the next board change).
+
 The controller owns typed state (`Set<BoardCoordinate>` bombs, `List<BoardCoordinate>` path);
 the engine only maps it to `BoardState` for the UI.
 
@@ -692,8 +699,8 @@ HighScore(
 
 - Both endpoints render as white orbs by default (unselected, dimmed). Tapping either endpoint
   selects it as the path origin and brightens only that orb with a soft glow; the other stays
-  dim. Clearing the path resets both to dim. Path cells are steel blue with a white dot.
-  Either endpoint can be the path origin.
+  dim because the user did not select it. Clearing the path resets both to dim. Path cells are
+  steel blue with a white dot. Either endpoint can be the path origin.
 - Taps **and drags** enabled. A press-and-drag traces the path cell by cell without releasing:
   each newly entered cell dispatches `onCellTap` immediately, so the path grows under the
   finger. Skipped cells from a fast drag are interpolated orthogonally. Releasing the pointer
@@ -739,17 +746,21 @@ HighScore(
 
 ### 11.6 Sound effects
 
-Cell input uses the system keypress effect via `AudioManager.playSoundEffect(
-AudioManager.FX_KEYPRESS_STANDARD)` — the same built-in sound soft keyboards use, with no bundled
-asset. It is gated by the device's Touch sounds / sound-effects setting.
+Cell input uses a short built-in tone from `ToneGenerator` on the music stream
+(`ToneGenerator.TONE_PROP_BEEP`, 60 ms). No bundled asset is needed. `ToneGenerator` is used
+instead of `AudioManager.playSoundEffect(...)` because the system keypress effect is gated by
+the phone's Touch sounds setting and the system volume, which are commonly off on physical
+devices; the generator follows the media volume and still plays when touch sounds are
+disabled. If the generator cannot be created or `startTone` returns false, the board falls
+back to `AudioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)`.
 
 A `SoundPool` with `USAGE_ASSISTANCE_SONIFICATION` is created in `PerilousPathBoard` and
-released in `DisposableEffect` for the level-clear cue:
+released in `DisposableEffect` (along with the `ToneGenerator`) for the level-clear cue:
 
 | Event | Sound |
 |-------|-------|
-| Press / tap on a cell | system `FX_KEYPRESS_STANDARD` |
-| Each newly entered cell during a drag (including interpolated cells) | system `FX_KEYPRESS_STANDARD` |
+| Press / tap on a cell | `ToneGenerator` `TONE_PROP_BEEP` (60 ms) |
+| Each newly entered cell during a drag (including interpolated cells) | `ToneGenerator` `TONE_PROP_BEEP` (60 ms) |
 | Entering `LevelClear` (round finished) | `R.raw.up` via `SoundPool` |
 
 Sounds play only while the board is interactive (`Playing`); preview, failed, and game-over

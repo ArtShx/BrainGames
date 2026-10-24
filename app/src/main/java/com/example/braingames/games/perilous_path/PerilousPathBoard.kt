@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
+import android.media.ToneGenerator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -52,6 +53,7 @@ import com.example.braingames.core.BoardState
 import kotlinx.coroutines.delay
 
 private val GRID_SIZES = listOf(4, 5, 6, 7, 8)
+private const val TAP_TONE_MILLIS = 60
 
 @Composable
 fun PerilousPathBoard(
@@ -68,7 +70,6 @@ fun PerilousPathBoard(
     configSide: Int,
     configBombs: Int,
     maxBombsFor: (Int) -> Int,
-    selectedEndpoint: BoardCoordinate?,
     onStart: (PerilousMode, Int, Int) -> Unit,
     onCellTap: (Int, Int) -> Unit,
     onPreviewFinished: () -> Unit,
@@ -92,11 +93,27 @@ fun PerilousPathBoard(
     val audioManager = remember {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
+    // System keypress effects are gated by the "Touch sounds" setting and the system
+    // volume, which are commonly off on physical devices. ToneGenerator plays on the
+    // music stream instead, so it follows media volume.
+    val toneGenerator = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70) }.getOrNull()
+    }
     val roundClearSound = remember { soundPool.load(context, R.raw.up, 1) }
 
     DisposableEffect(Unit) {
         onDispose {
             soundPool.release()
+            toneGenerator?.release()
+        }
+    }
+
+    fun playTapSound() {
+        val generator = toneGenerator
+        if (generator == null ||
+            !generator.startTone(ToneGenerator.TONE_PROP_BEEP, TAP_TONE_MILLIS)
+        ) {
+            audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
         }
     }
 
@@ -204,12 +221,12 @@ fun PerilousPathBoard(
                         while (row != to.first) {
                             row += if (to.first > row) 1 else -1
                             currentOnCellTap(row, col)
-                            audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
+                            playTapSound()
                         }
                         while (col != to.second) {
                             col += if (to.second > col) 1 else -1
                             currentOnCellTap(row, col)
-                            audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
+                            playTapSound()
                         }
                     }
 
@@ -218,7 +235,7 @@ fun PerilousPathBoard(
                         var lastCell = cellAt(down.position)
                         lastCell?.let {
                             currentOnCellTap(it.first, it.second)
-                            audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
+                            playTapSound()
                         }
                         down.consume()
 
@@ -235,7 +252,7 @@ fun PerilousPathBoard(
                                 val previous = lastCell
                                 if (previous == null) {
                                     currentOnCellTap(cell.first, cell.second)
-                                    audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD)
+                                    playTapSound()
                                 } else {
                                     emitSteps(previous, cell)
                                 }
@@ -258,11 +275,10 @@ fun PerilousPathBoard(
                         horizontalArrangement = Arrangement.spacedBy(gridGap)
                     ) {
                         repeat(side) { colIndex ->
+                            val cell = boardState.cells[rowIndex][colIndex]
                             PerilousCell(
-                                value = boardState.cells[rowIndex][colIndex].value,
-                                selected = selectedEndpoint?.let {
-                                    it.row == rowIndex && it.col == colIndex
-                                } == true,
+                                value = cell.value,
+                                selected = cell.isSelected,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()

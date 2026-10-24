@@ -180,6 +180,10 @@ class PerilousPathEngine : GameRuleEngine {
     ): BoardState {
         val pathCells = path.toSet()
         val showEndpoints = phase != PerilousPhase.Setup && phase != PerilousPhase.Preview
+        // Carrying the selection in the board state makes the snapshot differ when a path
+        // starts or clears; otherwise StateFlow would drop the equal snapshot and the UI
+        // would not repaint the endpoint selection.
+        val selectedEndpoint = path.firstOrNull()
 
         val cells = List(level.side) { row ->
             List(level.side) { col ->
@@ -193,6 +197,7 @@ class PerilousPathEngine : GameRuleEngine {
                 }
                 CellState(
                     value = value,
+                    isSelected = showEndpoints && coord == selectedEndpoint,
                     isHighlighted = showEndpoints && (coord == level.start || coord == level.end)
                 )
             }

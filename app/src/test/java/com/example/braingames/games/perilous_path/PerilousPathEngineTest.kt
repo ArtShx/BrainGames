@@ -116,6 +116,19 @@ class PerilousPathEngineTest {
         assertEquals("", board.cellAt(0, 0).value)
         assertTrue(board.cellAt(start.row, start.col).isHighlighted)
         assertTrue(board.cellAt(end.row, end.col).isHighlighted)
+        assertTrue(board.cellAt(start.row, start.col).isSelected)
+        assertFalse(board.cellAt(end.row, end.col).isSelected)
+
+        // Starting a path must change the board even though the origin keeps its "S" value,
+        // so StateFlow emits and the UI repaints the selection.
+        val unstarted = engine.createBoard(
+            level = level,
+            phase = PerilousPhase.Playing,
+            path = emptyList(),
+            revealBombs = false
+        )
+        assertFalse(unstarted.cellAt(start.row, start.col).isSelected)
+        assertNotEquals(unstarted, board)
     }
 
     @Test

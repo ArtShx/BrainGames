@@ -1,45 +1,77 @@
 package com.example.braingames.games.memory
 
-import androidx.compose.ui.platform.LocalContext
 import com.example.braingames.core.BoardCoordinate
 import com.example.braingames.core.BoardState
 import com.example.braingames.core.GameResult
 import com.example.braingames.core.GameSnapshot
 import com.example.braingames.core.GameType
-import com.example.braingames.database.AppDatabase
 import com.example.braingames.database.entity.HighScore
 import com.example.braingames.games.interfaces.GameController
+import kotlin.math.max
+import kotlin.random.Random
 
 /**
  * Keeps all state and transitions for the Memory game.
  * The UI/view model can delegate to this controller to stay generic.
  */
-class MemoryGameController (override val engine: MemoryEngine): GameController {
-    private var round: Int = 1
+class MemoryGameController(
+    override val engine: MemoryEngine,
+    private val random: Random = Random.Default
+) : GameController {
+
+    data class Config(
+        val mode: MemoryMode = MemoryMode.Fixed,
+        val side: Int,
+        val targets: Int
+    )
+
+    private var phase: MemoryPhase = MemoryPhase.Setup
+    private var round: Int = 0
     private var hearts: Int = engine.initialHearts
     private var targets: Set<BoardCoordinate> = emptySet()
     private val tapped: MutableSet<BoardCoordinate> = mutableSetOf()
-
-    private var previewActive: Boolean = false
-    private var statusText: String = ""
+    private var currentSide: Int = 4
+    private var clearedLevels: Int = 0
     override var gameOver: Boolean = false
+    private var config: Config? = null
+    private var statusText: String = ""
     var startTime: Long = System.currentTimeMillis()
 
     fun initialBoard(): BoardState = BoardState.empty(rows = 4, cols = 4)
 
     override fun reset(): GameSnapshot {
-        round = 1
+        phase = MemoryPhase.Setup
+        round = 0
         hearts = engine.initialHearts
         targets = emptySet()
         tapped.clear()
-        previewActive = false
+        currentSide = config?.side ?: 4
+        clearedLevels = 0
         gameOver = false
-        statusText = "Round $round"
+        statusText = ""
         startTime = System.currentTimeMillis()
-        return startMemoryRound(
-            current = GameSnapshot(boardState = initialBoard()),
-            reuseRound = false
-        )
+        return GameSnapshot(boardState = initialBoard())
+    }
+
+    fun startGame(
+        mode: MemoryMode = MemoryMode.Fixed,
+        side: Int,
+        targets: Int
+    ): GameSnapshot {
+        require(side in 4..8) { "side must be between 4 and 8" }
+        require(targets in 1..engine.maxTargetsFor(side)) {
+            "targets must be between 1 and ${engine.maxTargetsFor(side)}"
+        }
+
+        config = Config(mode = mode, side = side, targets = targets)
+        round = 1
+        hearts = engine.initialHearts
+        clearedLevels = 0
+        gameOver = false
+        tapped.clear()
+        startTime = System.currentTimeMillis()
+
+        return startPreview(level = 1, moveCount = 0)
     }
 
     override fun getElapsedTime(): Long {
@@ -47,22 +79,31 @@ class MemoryGameController (override val engine: MemoryEngine): GameController {
     }
 
     override fun getHighScore(): HighScore {
+        val config = config
         return HighScore(
-            score = round,
+            score = clearedLevels,
             timestamp = System.currentTimeMillis(),
             gameReferenceId = GameType.Memory.toString(),
             duration = getElapsedTime(),
-            difficulty = "Default"
+            difficulty = config?.let {
+                when (it.mode) {
+                    MemoryMode.Fixed -> "fixed ${it.side}x${it.side} targets=${it.targets}"
+                    MemoryMode.Endless -> "endless start ${it.side}x${it.side} targets=${it.targets}"
+                    MemoryMode.Infinite -> "infinite start ${it.side}x${it.side} targets=${it.targets}"
+                }
+            } ?: "Default"
         )
     }
 
     fun onPreviewFinished(current: GameSnapshot): GameSnapshot {
-        if (!previewActive) return current
-        previewActive = false
+        if (phase != MemoryPhase.Preview) return current
+
+        phase = MemoryPhase.Playing
+        statusText = "Tap every cell that was highlighted."
 
         return current.copy(
             boardState = engine.createRoundBoard(
-                round = round,
+                side = currentSide,
                 targets = targets,
                 revealed = false,
                 tapped = tapped
@@ -72,101 +113,167 @@ class MemoryGameController (override val engine: MemoryEngine): GameController {
     }
 
     override fun onCellTap(current: GameSnapshot, row: Int, col: Int): GameSnapshot {
-        if (previewActive || current.gameResult is GameResult.Solved) {
-            return current.copy(gameResult = GameResult.InvalidMove("Wait for preview to end"))
+        if (phase != MemoryPhase.Playing) {
+            return current.copy(earlyReturn = true)
         }
-        if (gameOver) return current
 
-        if (row !in 0 until current.boardState.rows || col !in 0 until current.boardState.cols) {
-            return current.copy(gameResult = GameResult.InvalidMove("Invalid cell"))
+        if (row !in 0 until currentSide || col !in 0 until currentSide) {
+            return current.copy(
+                gameResult = GameResult.InvalidMove("Invalid cell"),
+                earlyReturn = true
+            )
         }
 
         val coord = BoardCoordinate(row, col)
-        val isTarget = coord in targets
-
-        if (!isTarget) {
-            hearts -= 1
-            if (hearts <= 0) {
-                gameOver = true
-                previewActive = false
-                statusText = "Game over. You ran out of hearts."
-                return current.copy(
-                    gameResult = GameResult.InvalidMove("Game over"),
-                    moveCount = current.moveCount + 1
-                )
-            }
-
-            tapped.clear()
-            statusText = "Missed. Hearts left: $hearts. Retry round $round."
-            return startMemoryRound(
-                current = current,
-                reuseRound = true
-            )
+        if (coord !in targets) {
+            return handleMiss(current)
         }
 
         tapped.add(coord)
-        val updatedBoard = engine.createRoundBoard(
-            round = round,
-            targets = targets,
-            revealed = false,
-            tapped = tapped
-        )
-
         val nextMoveCount = current.moveCount + 1
 
         if (tapped.size == targets.size) {
-            if (round >= engine.maxRound) {
-                gameOver = false
-                statusText = "You won all ${engine.maxRound} rounds."
-                return current.copy(
-                    boardState = updatedBoard,
+            clearedLevels = max(clearedLevels, round)
+            return if (getMode() == MemoryMode.Fixed && round >= engine.maxRound) {
+                phase = MemoryPhase.Solved
+                statusText = "You solved all ${engine.maxRound} rounds!"
+                current.copy(
+                    boardState = engine.createRoundBoard(
+                        side = currentSide,
+                        targets = targets,
+                        revealed = false,
+                        tapped = tapped
+                    ),
                     moveCount = nextMoveCount,
-                    gameResult = GameResult.Solved(moveCount = nextMoveCount)
+                    gameResult = GameResult.Solved(
+                        moveCount = nextMoveCount,
+                        elapsedTimeMillis = getElapsedTime()
+                    )
                 )
+            } else {
+                round += 1
+                startPreview(level = round, moveCount = nextMoveCount)
             }
-
-            round += 1
-            tapped.clear()
-            statusText = "Round cleared. Starting round $round."
-            // Keep moveCount consistent with the original behavior:
-            // snapshot is updated for the last tap, then preview board starts.
-            return startMemoryRound(
-                current = current.copy(boardState = updatedBoard, moveCount = nextMoveCount),
-                reuseRound = false
-            )
         }
 
         return current.copy(
-            boardState = updatedBoard,
+            boardState = engine.createRoundBoard(
+                side = currentSide,
+                targets = targets,
+                revealed = false,
+                tapped = tapped
+            ),
             moveCount = nextMoveCount,
             gameResult = GameResult.InProgress
         )
     }
 
-    private fun startMemoryRound(current: GameSnapshot, reuseRound: Boolean): GameSnapshot {
-        if (!reuseRound) {
-            targets = engine.generateTargets(round)
+    private fun handleMiss(current: GameSnapshot): GameSnapshot {
+        if (getMode() == MemoryMode.Infinite) {
+            round = max(1, round - 1)
+            tapped.clear()
+            phase = MemoryPhase.Failed
+            statusText = "Missed! Difficulty fell to level $round."
+            return current.copy(
+                boardState = engine.createRoundBoard(
+                    side = currentSide,
+                    targets = targets,
+                    revealed = true
+                ),
+                gameResult = GameResult.InProgress,
+                isMistake = true
+            )
         }
 
-        previewActive = true
-        val board = engine.createRoundBoard(
-            round = round,
-            targets = targets,
-            revealed = true,
-            tapped = emptySet()
+        hearts -= 1
+        if (hearts <= 0) {
+            gameOver = true
+            phase = MemoryPhase.GameOver
+            statusText = "Game over. You ran out of hearts."
+            return current.copy(
+                boardState = engine.createRoundBoard(
+                    side = currentSide,
+                    targets = targets,
+                    revealed = false,
+                    tapped = tapped
+                ),
+                moveCount = current.moveCount + 1,
+                gameResult = GameResult.InvalidMove("Game over"),
+                isMistake = true
+            )
+        }
+
+        tapped.clear()
+        phase = MemoryPhase.Failed
+        statusText = "Missed! Lives left: $hearts. Retrying level $round..."
+        return current.copy(
+            boardState = engine.createRoundBoard(
+                side = currentSide,
+                targets = targets,
+                revealed = true
+            ),
+            gameResult = GameResult.InProgress,
+            isMistake = true
         )
-        return current.copy(boardState = board, gameResult = GameResult.InProgress)
     }
 
+    fun onFailureFinished(current: GameSnapshot): GameSnapshot {
+        if (phase != MemoryPhase.Failed) return current
+
+        if (getMode() == MemoryMode.Infinite) {
+            return startPreview(level = round, moveCount = current.moveCount)
+        }
+
+        // Fixed and Endless replay the same round with the same targets.
+        tapped.clear()
+        phase = MemoryPhase.Preview
+        statusText = "Memorize the cells..."
+        return current.copy(
+            boardState = engine.createRoundBoard(
+                side = currentSide,
+                targets = targets,
+                revealed = true
+            ),
+            gameResult = GameResult.InProgress,
+            isMistake = false
+        )
+    }
+
+    private fun startPreview(level: Int, moveCount: Int): GameSnapshot {
+        val config = requireNotNull(config) { "Game has no configuration" }
+        currentSide = engine.sideFor(config.mode, config.side, level)
+        val targetCount = engine.targetsFor(config.mode, config.side, config.targets, level)
+
+        targets = engine.generateTargets(currentSide, targetCount, random)
+        tapped.clear()
+        phase = MemoryPhase.Preview
+        statusText = "Memorize the cells..."
+
+        return GameSnapshot(
+            boardState = engine.createRoundBoard(
+                side = currentSide,
+                targets = targets,
+                revealed = true
+            ),
+            moveCount = moveCount,
+            gameResult = GameResult.InProgress
+        )
+    }
+
+    fun getPhase(): MemoryPhase = phase
     fun getRound(): Int = round
     fun getHearts(): Int = hearts
-    fun isPreviewActive(): Boolean = previewActive
+    fun getClearedLevels(): Int = clearedLevels
+    fun isPreviewActive(): Boolean = phase == MemoryPhase.Preview
     fun getStatusText(): String = statusText
-    fun getPreviewMillis(): Long = engine.previewMillis
-
-    fun getHintMessage(): String {
-        val previewLabel = if (previewActive) "Preview" else "Answer"
-        return "Round $round/${engine.maxRound} | Hearts: $hearts | Phase: $previewLabel"
-    }
+    fun getConfig(): Config? = config
+    fun getMode(): MemoryMode = config?.mode ?: MemoryMode.Fixed
+    fun isEndless(): Boolean = getMode() == MemoryMode.Endless
+    fun isInfinite(): Boolean = getMode() == MemoryMode.Infinite
+    fun getCurrentSide(): Int = currentSide
+    fun getCurrentTargets(): Int = targets.size
+    fun getTargets(): Set<BoardCoordinate> = targets.toSet()
+    fun getPreviewMillis(): Long = engine.previewMillisFor(getMode(), max(round, 1))
+    fun getFailureMillis(): Long = engine.failureMillis
+    fun getMaxRound(): Int? = if (getMode() == MemoryMode.Fixed) engine.maxRound else null
 }
-

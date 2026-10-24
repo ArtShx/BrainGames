@@ -188,7 +188,10 @@ fun GameScreen(
         }
     ) { innerPadding ->
         if (isShowingHighScore) {
-            HighScoreScreen(gameType)
+            HighScoreScreen(
+                gameType = gameType,
+                modifier = Modifier.padding(innerPadding)
+            )
         } else {
             Column(
                 modifier = Modifier
@@ -200,13 +203,22 @@ fun GameScreen(
                 if (viewModel is MemoryViewModel) {
                     MemoryRoundBoard(
                         boardState = snapshot.boardState,
+                        phase = viewModel.getPhase(),
+                        mode = viewModel.getMode(),
                         round = viewModel.getMemoryRound(),
+                        maxRound = viewModel.getMemoryMaxRound(),
                         hearts = viewModel.getMemoryHearts(),
-                        isPreviewPhase = viewModel.isMemoryPreviewActive(),
-                        previewMillis = viewModel.getMemoryPreviewMillis(),
                         statusText = viewModel.getMemoryStatusText(),
+                        previewMillis = viewModel.getMemoryPreviewMillis(),
+                        failureMillis = viewModel.getMemoryFailureMillis(),
+                        configSide = viewModel.getConfigSide(),
+                        configTargets = viewModel.getConfigTargets(),
+                        maxTargetsFor = viewModel::getMaxTargetsFor,
+                        onStart = viewModel::startGame,
                         onCellTap = viewModel::onCellTap,
                         onPreviewFinished = viewModel::onMemoryPreviewFinished,
+                        onFailureFinished = viewModel::onMemoryFailureFinished,
+                        onEndRun = viewModel::endInfiniteRun,
                         viewModel = viewModel
                     )
                 } else if (viewModel is PerilousPathViewModel) {
@@ -224,7 +236,6 @@ fun GameScreen(
                         configSide = viewModel.getConfigSide(),
                         configBombs = viewModel.getConfigBombs(),
                         maxBombsFor = viewModel::getMaxBombsFor,
-                        selectedEndpoint = viewModel.getSelectedEndpoint(),
                         onStart = viewModel::startGame,
                         onCellTap = viewModel::onCellTap,
                         onPreviewFinished = viewModel::onPerilousPreviewFinished,
