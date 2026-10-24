@@ -5,16 +5,20 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
 import android.util.Log
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,9 +29,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.example.braingames.R
@@ -38,6 +47,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
+
+private val SceneTop = Color(0xFF1B2A48)
+private val SceneBottom = Color(0xFF2C4067)
+private val SceneBoard = Color(0xFF122039)
+private val TextDim = Color(0xFFB7C7E0)
+
+private fun simonLitColor(row: Int, col: Int): Color = when {
+    row == 0 && col == 0 -> Color(0xFF3FB950) // green, top-left
+    row == 0 -> Color(0xFFE5484D) // red, top-right
+    col == 0 -> Color(0xFFF2C94C) // yellow, bottom-left
+    else -> Color(0xFF4A90E2) // blue, bottom-right
+}
+
+private fun simonDimColor(row: Int, col: Int): Color = when {
+    row == 0 && col == 0 -> Color(0xFF1B3B29) // green
+    row == 0 -> Color(0xFF4A1A22) // red
+    col == 0 -> Color(0xFF4C3E16) // yellow
+    else -> Color(0xFF1A3550) // blue
+}
 
 @Composable
 fun SimonSaysRoundBoard(
@@ -136,88 +164,160 @@ fun SimonSaysRoundBoard(
         }
     }
 
+    val gridGap = 6.dp
+
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(SceneTop, SceneBottom)))
+            .padding(horizontal = 8.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "Length $targetLength/$maxLength",
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(
-            text = "Hearts: $hearts",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Text(
-            text = if (isPlaybackPhase) "Watch..." else "Your turn — tap in order",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        if (statusText.isNotBlank()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodySmall
+                text = "Round $targetLength/$maxLength",
+                style = MaterialTheme.typography.labelLarge,
+                color = TextDim
+            )
+            Text(
+                text = "Hearts $hearts",
+                style = MaterialTheme.typography.labelLarge,
+                color = TextDim
             )
         }
-        val cellDp = when {
-            boardState.rows >= 5 -> 40.dp
-            else -> 80.dp
-        }
-        boardState.cells.forEachIndexed { rowIndex, row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(6.dp))
+                .background(SceneBoard)
+                .padding(gridGap)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(gridGap)
             ) {
-                row.forEachIndexed { colIndex, cell ->
-                    val isActive = cell.isHighlighted || cell.value == "●"
-                    Card(
-                        modifier = Modifier.size(cellDp),
-                        enabled = true,
-                        onClick = {
-                            //if (!isPlaybackPhase && hearts > 0) {
-                            scope.launch {
-                                if (cellClickEnabled) {
-                                    cellClickEnabled = false
-                                    val snapshot = onCellTap(rowIndex, colIndex)
-                                    if (!snapshot.value.earlyReturn) {
-                                        val sound: Int
-                                        if (rowIndex == 0 && colIndex == 0) {
-                                            sound = sound1
-                                        } else if (rowIndex == 0 && colIndex == 1) {
-                                            sound = sound2
-                                        } else if (rowIndex == 1 && colIndex == 0) {
-                                            sound = sound3
-                                        } else {
-                                            sound = sound4
-                                        }
-                                        soundPool.play(sound, 1f, 1f, 0, 0, 1f)
-                                        delay(420)
-                                        Log.d(
-                                            "SimonSaysRoundBoard",
-                                            "mistake ${snapshot.value.isMistake} $sound"
-                                        )
-                                        if (snapshot.value.isMistake == false) {
-                                            delay(100)
-                                            soundPool.play(sound_pass, 1f, 1f, 0, 0, 1f)
-                                            delay(500)
+                boardState.cells.forEachIndexed { rowIndex, row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(gridGap)
+                    ) {
+                        row.forEachIndexed { colIndex, cell ->
+                            val isActive = cell.isHighlighted || cell.value == "●"
+                            SimonCell(
+                                row = rowIndex,
+                                col = colIndex,
+                                active = isActive,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                onClick = {
+                                    scope.launch {
+                                        if (cellClickEnabled) {
+                                            cellClickEnabled = false
+                                            val snapshot = onCellTap(rowIndex, colIndex)
+                                            if (!snapshot.value.earlyReturn) {
+                                                val sound: Int
+                                                if (rowIndex == 0 && colIndex == 0) {
+                                                    sound = sound1
+                                                } else if (rowIndex == 0 && colIndex == 1) {
+                                                    sound = sound2
+                                                } else if (rowIndex == 1 && colIndex == 0) {
+                                                    sound = sound3
+                                                } else {
+                                                    sound = sound4
+                                                }
+                                                soundPool.play(sound, 1f, 1f, 0, 0, 1f)
+                                                delay(420)
+                                                Log.d(
+                                                    "SimonSaysRoundBoard",
+                                                    "mistake ${snapshot.value.isMistake} $sound"
+                                                )
+                                                if (snapshot.value.isMistake == false) {
+                                                    delay(100)
+                                                    soundPool.play(sound_pass, 1f, 1f, 0, 0, 1f)
+                                                    delay(500)
+                                                }
+                                            }
+                                            cellClickEnabled = true
                                         }
                                     }
-                                    cellClickEnabled = true
                                 }
-                            }
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isActive) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            }
-                        )
-                    ) {
-                        //Column(modifier = Modifier.fillMaxSize()) {}
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Text(
+            text = statusText.ifBlank {
+                if (isPlaybackPhase) "Watch the pattern…" else "Your turn — tap in order"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextDim,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun SimonCell(
+    row: Int,
+    col: Int,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (active) simonLitColor(row, col) else simonDimColor(row, col))
+            .clickable(onClick = onClick)
+    ) {
+        if (active) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.35f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxSize(0.26f)
+                    .background(Color.White.copy(alpha = 0.9f), CircleShape)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.05f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
         }
     }
 }

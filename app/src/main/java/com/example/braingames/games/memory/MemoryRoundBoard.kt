@@ -3,16 +3,22 @@ package com.example.braingames.games.memory
 import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,8 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.braingames.core.BoardState
 import com.example.braingames.ui.games.memory.MemoryViewModel
@@ -120,11 +130,22 @@ fun MemoryRoundBoard(
     }
 
     val elapsedTime by viewModel.elapsedTime.collectAsState()
-    val side = boardState.rows
+    val gridGap = 4.dp
+    val phaseLabel = when (phase) {
+        MemoryPhase.Preview -> "Memorize the cells…"
+        MemoryPhase.Playing -> "Your turn — tap every highlighted cell"
+        MemoryPhase.Failed -> "Missed!"
+        MemoryPhase.GameOver -> "Game over"
+        MemoryPhase.Solved -> "Solved!"
+        MemoryPhase.Setup -> ""
+    }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(SceneTop, SceneBottom)))
+            .padding(horizontal = 8.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -133,79 +154,140 @@ fun MemoryRoundBoard(
         ) {
             Text(
                 text = if (mode == MemoryMode.Fixed) "Round $round/$maxRound" else "Level $round",
-                style = MaterialTheme.typography.titleMedium
+                style = MaterialTheme.typography.labelLarge,
+                color = TextDim
             )
             if (mode == MemoryMode.Infinite) {
                 TextButton(
                     onClick = onEndRun,
                     modifier = Modifier.testTag("end_run_button")
                 ) {
-                    Text("End run")
+                    Text("End run", style = MaterialTheme.typography.labelLarge)
                 }
             } else {
                 Text(
                     text = "Lives $hearts",
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextDim
                 )
             }
         }
-        Text(
-            text = "Elapsed time: $elapsedTime",
-            style = MaterialTheme.typography.bodySmall
-        )
-        Text(
-            text = when (phase) {
-                MemoryPhase.Preview -> "Preview..."
-                MemoryPhase.Playing -> "Your turn"
-                MemoryPhase.Failed -> "Missed!"
-                MemoryPhase.GameOver -> "Game over"
-                MemoryPhase.Solved -> "Solved!"
-                MemoryPhase.Setup -> ""
-            },
-            style = MaterialTheme.typography.bodyMedium
-        )
-        if (statusText.isNotBlank()) {
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            repeat(side) { rowIndex ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    repeat(side) { colIndex ->
-                        val cell = boardState.cells[rowIndex][colIndex]
-                        val isActive = cell.isHighlighted || cell.value == "●"
-                        Card(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .testTag("cell_${rowIndex}_${colIndex}"),
-                            onClick = {
-                                if (phase == MemoryPhase.Playing) {
-                                    onCellTap(rowIndex, colIndex)
-                                    playTapSound()
-                                }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isActive) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                }
+        Text(
+            text = "Time $elapsedTime",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextDim.copy(alpha = 0.7f),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(6.dp))
+                .background(SceneBoard)
+                .padding(gridGap)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(gridGap)
+            ) {
+                boardState.cells.forEachIndexed { rowIndex, row ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(gridGap)
+                    ) {
+                        row.forEachIndexed { colIndex, cell ->
+                            val isActive = cell.isHighlighted || cell.value == "●"
+                            MemoryCell(
+                                active = isActive,
+                                onClick = {
+                                    if (phase == MemoryPhase.Playing) {
+                                        onCellTap(rowIndex, colIndex)
+                                        playTapSound()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .testTag("cell_${rowIndex}_${colIndex}")
                             )
-                        ) {}
+                        }
                     }
                 }
             }
         }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        Text(
+            text = statusText.ifBlank { phaseLabel },
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextDim,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
+
+@Composable
+private fun MemoryCell(
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(if (active) CellTargetBlue else CellSteelBlue)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (active) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.35f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+            //Box(
+                //modifier = Modifier
+                    //.fillMaxSize(0.42f)
+                    //.background(Color.White.copy(alpha = 0.9f), CircleShape)
+            //)
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.04f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+        }
+    }
+}
+
+private val SceneTop = Color(0xFF1B2A48)
+private val SceneBottom = Color(0xFF2C4067)
+private val SceneBoard = Color(0xFF122039)
+private val CellSteelBlue = Color(0xFF3A5A74)
+private val CellTargetBlue = Color(0xFF4F7A98)
+private val TextDim = Color(0xFFB7C7E0)
 
 @Composable
 private fun MemorySetup(
