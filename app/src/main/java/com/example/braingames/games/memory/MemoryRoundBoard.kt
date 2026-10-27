@@ -260,11 +260,6 @@ private fun MemoryCell(
                         )
                     )
             )
-            //Box(
-                //modifier = Modifier
-                    //.fillMaxSize(0.42f)
-                    //.background(Color.White.copy(alpha = 0.9f), CircleShape)
-            //)
         } else {
             Box(
                 modifier = Modifier
