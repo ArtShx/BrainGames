@@ -6,13 +6,15 @@ enum class GameType {
     PerilousPath,
     Queens,
     Zip,
-    Tango;
+    Tango,
+    Math;
 
     fun isImplemented(): Boolean {
         return when (this) {
             Memory -> true
             SimonSays -> true
             PerilousPath -> true
+            Math -> true
             else -> false
         }
     }

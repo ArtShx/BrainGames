@@ -44,6 +44,7 @@ import com.example.braingames.core.BoardState
 import com.example.braingames.core.Difficulty
 import com.example.braingames.core.GameResult
 import com.example.braingames.core.GameType
+import com.example.braingames.games.math.MathBoard
 import com.example.braingames.games.memory.MemoryBoardMapper
 import com.example.braingames.games.memory.MemoryRoundBoard
 import com.example.braingames.games.perilous_path.PerilousPathBoard
@@ -51,6 +52,7 @@ import com.example.braingames.games.simon.SimonSaysRoundBoard
 import com.example.braingames.games.queens.QueensBoardMapper
 import com.example.braingames.games.tango.TangoBoardMapper
 import com.example.braingames.games.zip.ZipBoardMapper
+import com.example.braingames.ui.games.math.MathViewModel
 import com.example.braingames.ui.games.memory.MemoryViewModel
 import com.example.braingames.ui.games.perilous_path.PerilousPathViewModel
 import com.example.braingames.ui.games.simonsays.SimonSaysViewModel
@@ -162,6 +164,7 @@ fun GameScreen(
             GameType.Memory -> MemoryViewModel(context)
             GameType.SimonSays -> SimonSaysViewModel(context)
             GameType.PerilousPath -> PerilousPathViewModel(context)
+            GameType.Math -> MathViewModel(context)
             else -> TODO("Not implemented yet")
         }
     }
@@ -243,6 +246,29 @@ fun GameScreen(
                         onLevelClearFinished = viewModel::onPerilousLevelClearFinished,
                         onEndRun = viewModel::endInfiniteRun
                     )
+                } else if (viewModel is MathViewModel) {
+                    val elapsedSeconds by viewModel.elapsedTime.collectAsState()
+                    MathBoard(
+                        boardState = snapshot.boardState,
+                        phase = viewModel.getPhase(),
+                        answerMode = viewModel.getAnswerMode(),
+                        prompt = viewModel.getPrompt(),
+                        statement = viewModel.getStatement(),
+                        config = viewModel.getConfig(),
+                        lives = viewModel.getLives(),
+                        correctCount = viewModel.getCorrectCount(),
+                        questionNumber = viewModel.getQuestionNumber(),
+                        statusText = viewModel.getStatusText(),
+                        elapsedTime = viewModel.formatTime(elapsedSeconds),
+                        thinkingMillis = viewModel.getThinkingMillis(),
+                        failureMillis = viewModel.getFailureMillis(),
+                        onStart = viewModel::startGame,
+                        onCellTap = viewModel::onCellTap,
+                        onTimeExpired = viewModel::onMathTimeExpired,
+                        onFailureFinished = viewModel::onMathFailureFinished,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
+                    )
                 } else if (viewModel is SimonSaysViewModel) {
                     SimonSaysRoundBoard(
                         boardState = snapshot.boardState,
@@ -278,13 +304,16 @@ fun GameScreen(
                 }
                 if (viewModel.isGameFinished()) {
                     viewModel.onGameFinished()
-                    Button(
-                        onClick = { viewModel.onPlayAgain() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("play_again_button")
-                    ) {
-                        Text("Play Again")
+                    // Math shows its own result screen with restart/menu actions.
+                    if (viewModel !is MathViewModel) {
+                        Button(
+                            onClick = { viewModel.onPlayAgain() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("play_again_button")
+                        ) {
+                            Text("Play Again")
+                        }
                     }
                 }
             }
@@ -376,6 +405,7 @@ fun BoardGrid(
                                     GameType.Zip -> ZipBoardMapper.mapCellDisplay(cell)
                                     GameType.Tango -> TangoBoardMapper.mapCellDisplay(cell)
                                     GameType.PerilousPath -> ""
+                                    GameType.Math -> ""
                                 }
                             )
                         }
