@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.braingames.core.BoardState
+import com.example.braingames.ui.GameResultScreen
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -160,8 +161,9 @@ fun MathBoard(
     }
 
     if (phase == MathPhase.GameOver) {
-        MathResultScreen(
-            correctCount = correctCount,
+        GameResultScreen(
+            title = "Game over",
+            score = correctCount,
             elapsedTime = elapsedTime,
             onRestart = onRestart,
             onMenu = onMenu,
@@ -268,122 +270,6 @@ fun MathBoard(
             color = TextDim.copy(alpha = 0.7f),
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun MathResultScreen(
-    correctCount: Int,
-    elapsedTime: String,
-    onRestart: () -> Unit,
-    onMenu: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(SceneTop, SceneBottom)))
-            .padding(horizontal = 14.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = "Game over",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = TextPrimary
-        )
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .background(BoardBackground)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ResultRow(
-                label = "Score",
-                value = "$correctCount",
-                valueTag = "result_score"
-            )
-            ResultRow(
-                label = "Time",
-                value = elapsedTime,
-                valueTag = "result_time"
-            )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Button(
-                onClick = onRestart,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .testTag("restart_button"),
-                shape = RoundedCornerShape(4.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AccentTeal,
-                    contentColor = ButtonText
-                )
-            ) {
-                Text(
-                    text = "RESTART",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Button(
-                onClick = onMenu,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp)
-                    .testTag("menu_button"),
-                shape = RoundedCornerShape(4.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CircleIdle,
-                    contentColor = TextPrimary
-                )
-            ) {
-                Text(
-                    text = "MENU",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ResultRow(
-    label: String,
-    value: String,
-    valueTag: String
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextDim
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = TextPrimary,
-            modifier = Modifier.testTag(valueTag)
         )
     }
 }

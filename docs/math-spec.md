@@ -661,7 +661,8 @@ name and back navigation come from the shared `GameTopBar`.
   correct `Choice` option highlighted, or the `Input` display replaced by the result.
   The status line shows the failure reason and the answer. Taps are ignored. After
   1500 ms the next formula appears.
-- `GameOver`: the board is replaced by a result screen titled "Game over" showing the
+- `GameOver`: the board is replaced by the shared result screen (`ui/GameResultScreen.kt`,
+  used by every implemented game) titled "Game over" showing the
   run's **Score** (correct answers) and **Time** (elapsed clock), followed by two
   actions:
   - `RESTART` (`restart_button`) → `onReset()` → Setup; the previous configuration is
@@ -713,7 +714,8 @@ name and back navigation come from the shared `GameTopBar`.
 | `core/GameType.kt` | Add `Math` to the enum (at the end, to keep the Home list order) and return `true` from `isImplemented()` for it. |
 | `games/math/MathEngine.kt` | New: `MathOperation`, `MathAnswerMode`, `MathPhase`, `MathConfig`, `MathQuestion`, constants, validation, question generation (including true/false perturbation and `Choice` distractors), expression helpers, `createBoard`. |
 | `games/math/MathController.kt` | New: state machine, keypad/answer handling, timeout, failure, high score. |
-| `games/math/MathBoard.kt` | New: Setup UI, formula panel, countdown, answer controls, reveal styling, sounds, test tags. |
+| `games/math/MathBoard.kt` | New: Setup UI, formula panel, countdown, answer controls, reveal styling, sounds, test tags. Renders `GameResultScreen` on `GameOver`. |
+| `ui/GameResultScreen.kt` | Shared end-of-run summary (score, time, `RESTART`/`MENU`) used by all games. |
 | `ui/games/math/MathViewModel.kt` | New: wires engine/controller, starts in Setup, exposes `startGame(config)`, `onMathTimeExpired`, `onMathFailureFinished`, getters, timer lifecycle. |
 | `ui/BrainGamesApp.kt` | Add `GameType.Math -> MathViewModel(context)` to the VM `when`, a `MathBoard` branch in `GameScreen`, and `GameType.Math -> ""` to the generic cell-display `when` (exhaustive). |
 | `games/factory/GameFactory.kt` | Add `GameType.Math -> MathEngine()`. |

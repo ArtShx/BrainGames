@@ -83,6 +83,7 @@ Assumptions (all reflected in the implementation):
 | `Failed` | ignored | yes (the correct targets are revealed) | running |
 | `GameOver` | ignored | no; the board is **not** revealed | stopped |
 | `Solved` | ignored | no; the tapped set equals all targets | stopped |
+| `RunEnded` | ignored | no | stopped |
 
 ```
 Setup ─Start─► Preview ─onPreviewFinished─► Playing
@@ -92,13 +93,13 @@ Setup ─Start─► Preview ─onPreviewFinished─► Playing
    │ tap a target, not all found ────────────┤ Playing
    │                                         │
    │ tap all, Fixed round < 10 ──► round+1 ──┴─► Preview (same config)
-   │ tap all, Fixed round = 10 ──────────────► Solved ──► Play Again ──► Setup
+   │ tap all, Fixed round = 10 ──────────────► Solved ──► result screen
    │ tap all, Endless/Infinite ──► round+1 ──┴─► Preview (escalated config)
    │ miss, Fixed/Endless, hearts > 1 ──► hearts-1 ──► Failed ─(1.5s)─► Preview (SAME targets)
-   │ miss, Fixed/Endless, hearts = 0 ──────────────► GameOver ──► Play Again ──► Setup
+   │ miss, Fixed/Endless, hearts = 0 ──────────────► GameOver ──► result screen
    │ miss, Infinite ──► round = max(1, round-1) ───► Failed ─(1.5s)─► Preview (NEW targets)
    │
-   └─ Infinite, End run (header) ──► save score ──► Setup
+   └─ Infinite, End run (header) ──► RunEnded ──► result screen
 ```
 
 Notes:
@@ -114,8 +115,8 @@ Notes:
   player gets another preview of the same layout.
 - An `Infinite` miss lowers the round (floor 1); its new layout is generated after the failure
   pause.
-- `reset()` and `Play Again` both return to `Setup`; the stored mode/starting config is kept as
-  the default selection.
+- `reset()` and the result screen's `RESTART` both return to `Setup`; the stored mode/starting
+  config is kept as the default selection. `MENU` returns to the Home screen.
 
 Transitions are driven by explicit controller calls:
 
@@ -427,8 +428,9 @@ Timer lifecycle:
 
 - `startGame` → `resetTimer(); startTimer()`.
 - `GameOver` / `Solved` → `pauseTimer()`.
-- `End run` (`Infinite`) → `onGameFinished()` then `onReset()` (score captured, timer reset).
-- `reset` / `Play Again` → `resetTimer()` (no timer running in Setup).
+- `End run` (`Infinite`) → `onGameFinished()` then `controller.endRun()` (score captured, run
+  enters terminal `RunEnded`) then `pauseTimer()`.
+- `reset` / `RESTART` → `resetTimer()` (no timer running in Setup).
 
 The same effect drives both pauses: on `Preview` it delays `getPreviewMillis()` then calls
 `onPreviewFinished()`; on `Failed` it plays the failure sound, delays `getFailureMillis()`,
@@ -464,7 +466,8 @@ HighScore(
 - The difficulty string records the **starting** configuration only; it does not encode how
   far the run got.
 - Scores are inserted by `BaseGameViewModel.onGameFinished()`; `Infinite` calls it from
-  `endInfiniteRun()` before resetting. `Fixed`/`Endless` use the generic game-over/solved flow.
+  `endInfiniteRun()` before entering `RunEnded`. `Fixed`/`Endless` use the generic
+  game-over/solved flow.
 - In `BrainGamesApp.GameScreen`, `onGameFinished()` is still called from the composition body
   whenever `isGameFinished()` is true, so a finished run can be inserted more than once. See
   §14.
@@ -519,12 +522,17 @@ HighScore(
   and the failure sound plays. After `getFailureMillis()` (1500 ms) the UI calls
   `onFailureFinished()`: `Fixed`/`Endless` re-preview the same targets; `Infinite` shows a
   new layout at the lowered level.
-- `Solved`: the completed board remains visible (all targets marked), and the generic
-  `Solved!` banner plus `Play Again` button appear.
-- `GameOver`: the generic `Play Again` button appears; the board is not revealed.
-- `Play Again` → `onReset()` → Setup.
-- `Infinite` **End run**: saves the score, resets to Setup, and stops the timer. Test tag
-  `end_run_button`.
+- `Solved` / `GameOver` / `RunEnded`: the board is replaced by the shared result screen
+  (`ui/GameResultScreen.kt`, the same one used by Math), titled `Solved!`, `Game over`, or
+  `Run ended` respectively. It shows the run's **Score** (rounds cleared) and **Time**
+  (elapsed clock), followed by two actions:
+  - `RESTART` (`restart_button`) → `onReset()` → Setup; the stored config is preselected.
+  - `MENU` (`menu_button`) → return to the Home screen.
+- Result test tags: `result_score`, `result_time`, `restart_button`, `menu_button`.
+- `Infinite` **End run**: saves the score, enters `RunEnded` (the result screen), and stops the
+  timer. Test tag `end_run_button`.
+- The generic `Solved!` banner and `Play Again` button are suppressed for Memory; the shared
+  `onGameFinished()` call still persists `GameOver`/`Solved` scores.
 
 ### 11.5 Sound and other UI
 
@@ -554,7 +562,8 @@ HighScore(
 | `games/memory/MemoryRoundBoard.kt` | Setup UI, mode-aware header, preview effect, weighted card grid. |
 | `ui/games/memory/MemoryViewModel.kt` | Wires the engine/controller, starts in Setup, exposes mode/phase/config getters, drives the timer, implements `endInfiniteRun()`. |
 | `ui/BaseGameViewModel.kt` | Shared snapshot flow, timer, score insertion. |
-| `ui/BrainGamesApp.kt` | Creates `MemoryViewModel`; passes the new board parameters; keeps the generic Play Again/Solved flow. |
+| `ui/GameResultScreen.kt` | Shared end-of-run summary (score, time, `RESTART`/`MENU`). |
+| `ui/BrainGamesApp.kt` | Creates `MemoryViewModel`; passes score/time/restart/menu to the board; suppresses the generic Play Again/Solved flow. |
 | `games/factory/GameFactory.kt` | `GameType.Memory -> MemoryEngine()`. |
 | `games/factory/ControllerFactory.kt` | `GameType.Memory -> MemoryGameController(...)`. |
 | `app/src/test/.../games/MemoryEngineTest.kt` | Engine schedule, caps, generation, and rendering tests. |
@@ -604,7 +613,7 @@ HighScore(
 - Setup → choose mode/side/targets → Start → preview → tap all targets → next round.
 - Endless: clear several rounds and confirm the board grows and the preview shrinks.
 - Infinite: miss and confirm the failure pause reveals the targets, the level decreases, and
-  the run continues; **End run** returns to Setup and stores the score.
+  the run continues; **End run** shows the result screen and stores the score.
 - A miss plays the error sound and holds the `Missed!` state for ~1.5 s before the replay
   preview begins.
 

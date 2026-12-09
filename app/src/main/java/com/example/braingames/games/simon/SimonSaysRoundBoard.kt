@@ -43,6 +43,7 @@ import com.example.braingames.R
 import com.example.braingames.core.BoardCoordinate
 import com.example.braingames.core.BoardState
 import com.example.braingames.core.GameSnapshot
+import com.example.braingames.ui.GameResultScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -82,6 +83,12 @@ fun SimonSaysRoundBoard(
     onCellTap: (Int, Int) -> MutableStateFlow<GameSnapshot>,
     onPlaybackTick: (Int?) -> Unit,
     onPlaybackFinished: () -> Unit,
+    isFinished: Boolean,
+    isSolved: Boolean,
+    score: Int,
+    elapsedTime: String,
+    onRestart: () -> Unit,
+    onMenu: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val phaseState = rememberUpdatedState(isPlaybackPhase)
@@ -162,6 +169,18 @@ fun SimonSaysRoundBoard(
         onDispose {
             soundPool.release()
         }
+    }
+
+    if (isFinished) {
+        GameResultScreen(
+            title = if (isSolved) "Solved!" else "Game over",
+            score = score,
+            elapsedTime = elapsedTime,
+            onRestart = onRestart,
+            onMenu = onMenu,
+            modifier = modifier
+        )
+        return
     }
 
     val gridGap = 6.dp

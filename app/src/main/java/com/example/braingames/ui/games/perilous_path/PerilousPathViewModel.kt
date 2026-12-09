@@ -37,8 +37,10 @@ class PerilousPathViewModel(
     }
 
     fun endInfiniteRun() {
+        // Capture the score before the controller enters the terminal RunEnded state.
         onGameFinished()
-        onReset()
+        _snapshot.value = controller.endRun(_snapshot.value)
+        pauseTimer()
     }
 
     override fun onCellTap(row: Int, col: Int): MutableStateFlow<GameSnapshot> {
@@ -69,6 +71,7 @@ class PerilousPathViewModel(
     fun getPhase(): PerilousPhase = controller.getPhase()
     fun getPerilousRound(): Int = controller.getRound()
     fun getPerilousLives(): Int = controller.getLives()
+    fun getClearedLevels(): Int = controller.getClearedLevels()
     fun getPerilousStatusText(): String = controller.getStatusText()
     fun getPerilousMaxRound(): Int? = controller.getMaxRound()
     fun getMode(): PerilousMode = controller.getMode()

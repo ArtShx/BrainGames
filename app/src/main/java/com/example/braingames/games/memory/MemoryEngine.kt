@@ -22,7 +22,8 @@ enum class MemoryPhase {
     Playing,
     Failed,
     GameOver,
-    Solved
+    Solved,
+    RunEnded
 }
 
 class MemoryEngine : GameRuleEngine {

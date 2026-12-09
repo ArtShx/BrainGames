@@ -231,6 +231,12 @@ fun GameScreen(
     }
 
     val snapshot by viewModel.snapshot.collectAsState()
+    val elapsedSeconds by viewModel.elapsedTime.collectAsState()
+    val elapsedTime = viewModel.formatTime(elapsedSeconds)
+    val hasBuiltInResultScreen = viewModel is MathViewModel ||
+        viewModel is MemoryViewModel ||
+        viewModel is PerilousPathViewModel ||
+        viewModel is SimonSaysViewModel
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -283,7 +289,10 @@ fun GameScreen(
                         onPreviewFinished = viewModel::onMemoryPreviewFinished,
                         onFailureFinished = viewModel::onMemoryFailureFinished,
                         onEndRun = viewModel::endInfiniteRun,
-                        viewModel = viewModel
+                        score = viewModel.getClearedLevels(),
+                        elapsedTime = elapsedTime,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
                     )
                 } else if (viewModel is PerilousPathViewModel) {
                     PerilousPathBoard(
@@ -305,10 +314,13 @@ fun GameScreen(
                         onPreviewFinished = viewModel::onPerilousPreviewFinished,
                         onFailureFinished = viewModel::onPerilousFailureFinished,
                         onLevelClearFinished = viewModel::onPerilousLevelClearFinished,
-                        onEndRun = viewModel::endInfiniteRun
+                        onEndRun = viewModel::endInfiniteRun,
+                        score = viewModel.getClearedLevels(),
+                        elapsedTime = elapsedTime,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
                     )
                 } else if (viewModel is MathViewModel) {
-                    val elapsedSeconds by viewModel.elapsedTime.collectAsState()
                     MathBoard(
                         boardState = snapshot.boardState,
                         phase = viewModel.getPhase(),
@@ -320,7 +332,7 @@ fun GameScreen(
                         correctCount = viewModel.getCorrectCount(),
                         questionNumber = viewModel.getQuestionNumber(),
                         statusText = viewModel.getStatusText(),
-                        elapsedTime = viewModel.formatTime(elapsedSeconds),
+                        elapsedTime = elapsedTime,
                         thinkingMillis = viewModel.getThinkingMillis(),
                         failureMillis = viewModel.getFailureMillis(),
                         onStart = viewModel::startGame,
@@ -344,7 +356,13 @@ fun GameScreen(
                         statusText = viewModel.getSimonStatusText(),
                         onCellTap = viewModel::onCellTap,
                         onPlaybackTick = viewModel::onSimonPlaybackTick,
-                        onPlaybackFinished = viewModel::onSimonPlaybackFinished
+                        onPlaybackFinished = viewModel::onSimonPlaybackFinished,
+                        isFinished = viewModel.isGameFinished(),
+                        isSolved = snapshot.gameResult is GameResult.Solved,
+                        score = viewModel.getSimonRound(),
+                        elapsedTime = elapsedTime,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
 
                     )
                 } else {
@@ -355,7 +373,7 @@ fun GameScreen(
                     )
                 }
 
-                if (snapshot.gameResult is GameResult.Solved) {
+                if (!hasBuiltInResultScreen && snapshot.gameResult is GameResult.Solved) {
                     Text(
                         text = "Solved!",
                         modifier = Modifier.testTag("solved_banner"),
@@ -365,8 +383,8 @@ fun GameScreen(
                 }
                 if (viewModel.isGameFinished()) {
                     viewModel.onGameFinished()
-                    // Math shows its own result screen with restart/menu actions.
-                    if (viewModel !is MathViewModel) {
+                    // Games with their own end-of-run summary render the restart/menu actions.
+                    if (!hasBuiltInResultScreen) {
                         Button(
                             onClick = { viewModel.onPlayAgain() },
                             modifier = Modifier

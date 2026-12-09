@@ -19,7 +19,8 @@ enum class PerilousPhase {
     Failed,
     LevelClear,
     GameOver,
-    Solved
+    Solved,
+    RunEnded
 }
 
 enum class PerilousMode {

@@ -35,8 +35,10 @@ class MemoryViewModel(override val context: Context) : BaseGameViewModel() {
     }
 
     fun endInfiniteRun() {
+        // Capture the score before the controller enters the terminal RunEnded state.
         onGameFinished()
-        onReset()
+        _snapshot.value = controller.endRun(_snapshot.value)
+        pauseTimer()
     }
 
     override fun onCellTap(row: Int, col: Int): MutableStateFlow<GameSnapshot> {
@@ -61,6 +63,7 @@ class MemoryViewModel(override val context: Context) : BaseGameViewModel() {
     fun getMemoryRound(): Int = controller.getRound()
     fun getMemoryMaxRound(): Int? = controller.getMaxRound()
     fun getMemoryHearts(): Int = controller.getHearts()
+    fun getClearedLevels(): Int = controller.getClearedLevels()
     fun isMemoryPreviewActive(): Boolean = controller.isPreviewActive()
     fun getMemoryStatusText(): String = controller.getStatusText()
     fun getMemoryPreviewMillis(): Long = controller.getPreviewMillis()

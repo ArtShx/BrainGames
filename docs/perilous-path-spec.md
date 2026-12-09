@@ -100,7 +100,7 @@ Setup (mode = Fixed | Endless | Infinite)
                  │                                                    revealed)─► Preview (NEW level, same difficulty)
                  ├─ connect endpoints, crosses bomb, Infinite ───► Failed ─(1.5s, bombs
                  │                                                    revealed)─► Preview (NEW level, one difficulty lower)
-                 └─ connect endpoints, crosses bomb, lives = 0 ──► GameOver ─► Play Again ─► Setup
+                 └─ connect endpoints, crosses bomb, lives = 0 ──► GameOver ─► result screen
 ```
 
 Notes:
@@ -129,6 +129,7 @@ Phases (`enum class PerilousPhase`):
 | `LevelClear` | ignored | yes (reveal) | yes (full path) | running |
 | `GameOver` | ignored | yes (reveal) | yes | stopped |
 | `Solved` | ignored | yes (reveal) | yes | stopped |
+| `RunEnded` | ignored | no | no | stopped |
 
 Transitions are driven by explicit controller calls:
 
@@ -661,7 +662,7 @@ HighScore(
   visible even if it lasted longer.
 - Inserted by `BaseGameViewModel.onGameFinished()` when the game ends (Solved or GameOver), and
   by the `Infinite` **End run** action (`PerilousPathViewModel.endInfiniteRun()`), which captures
-  the score, resets to Setup, and stops the timer.
+  the score, enters `RunEnded`, and stops the timer.
 - `GameMetadata` rows are seeded for every `GameType` on database creation, so the foreign key
   is satisfied.
 - Score is number of levels cleared, not bomb count or board size.
@@ -727,11 +728,17 @@ HighScore(
   `Infinite` continue at the next, escalated level.
 - Failed in `Infinite`: same reveal, but the status is "Path crossed a bomb! Difficulty fell to
   level n." and the next preview renders the lowered level.
-- GameOver: all bombs revealed, status "Game over", `Play Again` button (existing
-  `viewModel.isGameFinished()` flow). This is the only ending in `Endless`; `Infinite` has none.
-- Solved: existing "Solved!" banner and `Play Again` button. `Fixed` only.
+- GameOver / Solved / RunEnded: the board is replaced by the shared result screen
+  (`ui/GameResultScreen.kt`, also used by Math), titled `Game over`, `Solved!`, or `Run ended`.
+  It shows the run's **Score** (levels cleared) and **Time** (elapsed clock), followed by:
+  - `RESTART` (`restart_button`) → `onReset()` → Setup; the stored config is preselected.
+  - `MENU` (`menu_button`) → return to the Home screen.
+  Result test tags: `result_score`, `result_time`, `restart_button`, `menu_button`.
+  GameOver is the only ending in `Endless`; `Infinite` has none.
+- The generic `Solved!` banner and `Play Again` button are suppressed for Perilous Path; the
+  shared `onGameFinished()` call still persists Solved/GameOver scores.
 - `Infinite` player-initiated end: the header **End run** button (test tag `end_run_button`)
-  saves the score and returns to Setup.
+  saves the score, enters the terminal `RunEnded` phase (result screen), and stops the timer.
 
 ### 11.5 Board layout
 
@@ -862,7 +869,7 @@ JVM unit tests (`app/src/test`), deterministic via injected `Random(seed)`:
     `gameOver == false`, and `onFailureFinished` regenerates at the lowered `side`/`bombs`.
 28. `Infinite`: `clearedLevels`/`getHighScore().score` stays monotonic across rollbacks
     (`max(clearedLevels, round)`).
-29. `Infinite`: **End run** saves the score, stops the timer, and returns to `Setup`
+29. `Infinite`: **End run** saves the score, stops the timer, and shows the result screen
     (ViewModel-level flow; covered by the UI checks below rather than a controller unit test).
 
 ### UI (optional instrumentation)
