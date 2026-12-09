@@ -1,6 +1,7 @@
 package com.example.braingames.ui
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -219,6 +220,8 @@ fun GameScreen(
     onHighScoreClick: () -> Unit,
     isShowingHighScore: Boolean
 ) {
+    BackHandler(onBack = onBack)
+
     val context = LocalContext.current
     val viewModel = remember(gameType, difficulty) {
         when (gameType) {
