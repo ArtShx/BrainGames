@@ -28,6 +28,8 @@ class SimonSaysViewModel(override val context: Context) : BaseGameViewModel() {
 
     init {
         controller.reset()
+        resetTimer()
+        startTimer()
     }
 
 
@@ -35,6 +37,9 @@ class SimonSaysViewModel(override val context: Context) : BaseGameViewModel() {
 
     override fun onCellTap(row: Int, col: Int): MutableStateFlow<GameSnapshot> {
         val resultSnapshot = controller.onCellTap(_snapshot.value, row, col)
+        if (controller.isGameOver() || resultSnapshot.gameResult is GameResult.Solved) {
+            pauseTimer()
+        }
         // display cell tapped
         viewModelScope.launch {
             _snapshot.value = controller.onUserTapHighlight(_snapshot.value, row, col)
@@ -47,6 +52,8 @@ class SimonSaysViewModel(override val context: Context) : BaseGameViewModel() {
     override fun onReset() {
         moveHistory.clear()
         _snapshot.value = controller.reset()
+        resetTimer()
+        startTimer()
         return
     }
 

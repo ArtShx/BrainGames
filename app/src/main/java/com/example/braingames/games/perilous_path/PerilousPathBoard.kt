@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.example.braingames.R
 import com.example.braingames.core.BoardCoordinate
 import com.example.braingames.core.BoardState
+import com.example.braingames.ui.GameResultScreen
 import kotlinx.coroutines.delay
 
 private val GRID_SIZES = listOf(4, 5, 6, 7, 8)
@@ -76,6 +77,10 @@ fun PerilousPathBoard(
     onFailureFinished: () -> Unit,
     onLevelClearFinished: () -> Unit,
     onEndRun: () -> Unit,
+    score: Int,
+    elapsedTime: String,
+    onRestart: () -> Unit,
+    onMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -144,6 +149,25 @@ fun PerilousPathBoard(
             initialBombs = configBombs,
             maxBombsFor = maxBombsFor,
             onStart = onStart
+        )
+        return
+    }
+
+    if (phase == PerilousPhase.GameOver ||
+        phase == PerilousPhase.Solved ||
+        phase == PerilousPhase.RunEnded
+    ) {
+        GameResultScreen(
+            title = when (phase) {
+                PerilousPhase.Solved -> "Solved!"
+                PerilousPhase.RunEnded -> "Run ended"
+                else -> "Game over"
+            },
+            score = score,
+            elapsedTime = elapsedTime,
+            onRestart = onRestart,
+            onMenu = onMenu,
+            modifier = modifier
         )
         return
     }

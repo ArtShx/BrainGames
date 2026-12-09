@@ -239,6 +239,21 @@ class MemoryGameController(
         )
     }
 
+    fun endRun(current: GameSnapshot): GameSnapshot {
+        // End run is available in every live phase (including the Failed reveal), so any
+        // non-terminal phase ends the run. Setup and terminal phases are ignored.
+        if (phase == MemoryPhase.Setup ||
+            phase == MemoryPhase.GameOver ||
+            phase == MemoryPhase.Solved ||
+            phase == MemoryPhase.RunEnded
+        ) return current
+
+        phase = MemoryPhase.RunEnded
+        statusText = "Run ended."
+        // Change a snapshot field so the StateFlow emits and the result screen appears.
+        return current.copy(gameResult = GameResult.InvalidMove("Run ended"))
+    }
+
     private fun startPreview(level: Int, moveCount: Int): GameSnapshot {
         val config = requireNotNull(config) { "Game has no configuration" }
         currentSide = engine.sideFor(config.mode, config.side, level)

@@ -19,6 +19,8 @@ class DefaultPuzzleGenerator : PuzzleGenerator {
             GameType.Zip -> BoardState.empty(rows = size, cols = size)
             GameType.Tango -> BoardState.empty(rows = size, cols = size)
             GameType.PerilousPath -> BoardState.empty(rows = size, cols = size)
+            GameType.Math -> BoardState.empty(rows = 5, cols = 3)
+            GameType.CellCount -> BoardState.empty(rows = 4, cols = 4)
         }
     }
 }

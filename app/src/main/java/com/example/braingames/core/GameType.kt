@@ -4,6 +4,8 @@ enum class GameType {
     Memory,
     SimonSays,
     PerilousPath,
+    Math,
+    CellCount,
     Queens,
     Zip,
     Tango;
@@ -13,6 +15,8 @@ enum class GameType {
             Memory -> true
             SimonSays -> true
             PerilousPath -> true
+            Math -> true
+            CellCount -> true
             else -> false
         }
     }

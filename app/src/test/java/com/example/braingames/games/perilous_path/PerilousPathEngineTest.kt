@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 class PerilousPathEngineTest {
@@ -344,6 +345,62 @@ class PerilousPathEngineTest {
             engine.difficultyRating(PerilousMode.Endless, 4, 1, 1),
             engine.difficultyRating(PerilousMode.Endless, 4, 1, 0)
         )
+    }
+
+    @Test
+    fun mahalanobisDistance_matchesUniformBoardFormula() {
+        val variance = (4 * 4 - 1) / 12.0
+        val expected = sqrt((3.0 * 3 + 3.0 * 3) / variance)
+        assertEquals(
+            expected,
+            engine.mahalanobisDistance(4, BoardCoordinate(0, 0), BoardCoordinate(3, 3)),
+            1e-9
+        )
+        assertEquals(
+            engine.mahalanobisDistance(6, BoardCoordinate(0, 0), BoardCoordinate(5, 5)),
+            engine.maxMahalanobisDistance(6),
+            1e-9
+        )
+    }
+
+    @Test
+    fun minEndpointSeparationFor_isMonotonicAndBounded() {
+        var previous = 0.0
+        for (level in 1..20) {
+            val ratio = engine.minEndpointSeparationFor(PerilousMode.Endless, 4, 1, level)
+            assertTrue(ratio >= previous)
+            assertTrue(ratio >= 0.20 - 1e-9)
+            assertTrue(ratio <= 0.85 + 1e-9)
+            previous = ratio
+        }
+
+        val fixed = engine.minEndpointSeparationFor(PerilousMode.Fixed, 4, 1, 1)
+        assertEquals(fixed, engine.minEndpointSeparationFor(PerilousMode.Fixed, 4, 1, 10), 1e-9)
+    }
+
+    @Test
+    fun generatedLevels_honourMahalanobisSeparation() {
+        val ratio = 0.85
+        for (side in 4..8) {
+            val threshold = ratio * engine.maxMahalanobisDistance(side)
+            for (bombCount in listOf(1, engine.maxBombsFor(side))) {
+                for (seed in 0 until 100) {
+                    val level = engine.generateLevel(
+                        side = side,
+                        bombCount = bombCount,
+                        random = Random(seed),
+                        minSeparationRatio = ratio
+                    )
+                    val label = "side=$side bombs=$bombCount seed=$seed"
+                    val distance = engine.mahalanobisDistance(side, level.start, level.end)
+                    assertTrue("$label D_M=$distance threshold=$threshold", distance >= threshold - 1e-9)
+                    assertTrue(label, engine.manhattanDistance(level.start, level.end) >= 2)
+                    assertFalse(label, level.start in level.bombs)
+                    assertFalse(label, level.end in level.bombs)
+                    assertTrue(label, testHasPath(level))
+                }
+            }
+        }
     }
 
     private fun testHasPath(level: PerilousLevel): Boolean {

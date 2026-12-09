@@ -25,7 +25,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.braingames.core.BoardState
-import com.example.braingames.ui.games.memory.MemoryViewModel
+import com.example.braingames.ui.GameResultScreen
 import kotlinx.coroutines.delay
 
 private val GRID_SIZES = listOf(4, 5, 6, 7, 8)
@@ -66,8 +65,11 @@ fun MemoryRoundBoard(
     onPreviewFinished: () -> Unit,
     onFailureFinished: () -> Unit,
     onEndRun: () -> Unit,
-    modifier: Modifier = Modifier,
-    viewModel: MemoryViewModel
+    score: Int,
+    elapsedTime: String,
+    onRestart: () -> Unit,
+    onMenu: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val audioManager = remember {
@@ -129,7 +131,25 @@ fun MemoryRoundBoard(
         return
     }
 
-    val elapsedTime by viewModel.elapsedTime.collectAsState()
+    if (phase == MemoryPhase.GameOver ||
+        phase == MemoryPhase.Solved ||
+        phase == MemoryPhase.RunEnded
+    ) {
+        GameResultScreen(
+            title = when (phase) {
+                MemoryPhase.Solved -> "Solved!"
+                MemoryPhase.RunEnded -> "Run ended"
+                else -> "Game over"
+            },
+            score = score,
+            elapsedTime = elapsedTime,
+            onRestart = onRestart,
+            onMenu = onMenu,
+            modifier = modifier
+        )
+        return
+    }
+
     val gridGap = 4.dp
     val phaseLabel = when (phase) {
         MemoryPhase.Preview -> "Memorize the cells…"
@@ -137,6 +157,7 @@ fun MemoryRoundBoard(
         MemoryPhase.Failed -> "Missed!"
         MemoryPhase.GameOver -> "Game over"
         MemoryPhase.Solved -> "Solved!"
+        MemoryPhase.RunEnded -> "Run ended"
         MemoryPhase.Setup -> ""
     }
 

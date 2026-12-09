@@ -1,17 +1,25 @@
 package com.example.braingames.ui
 
+import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.testTag
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Settings
@@ -38,12 +46,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.braingames.R
 import com.example.braingames.core.BoardState
 import com.example.braingames.core.Difficulty
 import com.example.braingames.core.GameResult
 import com.example.braingames.core.GameType
+import com.example.braingames.games.cellcount.CellCountBoard
+import com.example.braingames.games.math.MathBoard
 import com.example.braingames.games.memory.MemoryBoardMapper
 import com.example.braingames.games.memory.MemoryRoundBoard
 import com.example.braingames.games.perilous_path.PerilousPathBoard
@@ -51,6 +64,8 @@ import com.example.braingames.games.simon.SimonSaysRoundBoard
 import com.example.braingames.games.queens.QueensBoardMapper
 import com.example.braingames.games.tango.TangoBoardMapper
 import com.example.braingames.games.zip.ZipBoardMapper
+import com.example.braingames.ui.games.cellcount.CellCountViewModel
+import com.example.braingames.ui.games.math.MathViewModel
 import com.example.braingames.ui.games.memory.MemoryViewModel
 import com.example.braingames.ui.games.perilous_path.PerilousPathViewModel
 import com.example.braingames.ui.games.simonsays.SimonSaysViewModel
@@ -92,15 +107,17 @@ fun HomeScreen(
             GameTopBar(title = "Brain Games")
         }
     ) { innerPadding ->
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            item {
+            item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 Text(
                     text = "Pick a game",
                     style = MaterialTheme.typography.titleLarge,
@@ -125,27 +142,77 @@ fun HomeScreen(
 //                }
 //            }
             items(games) { game ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(text = game.name)
-                        Button(
-                            onClick = { if (game.isImplemented()) onGameSelected(game) },
-                            modifier = Modifier.testTag("play_${game.name}")
-                        ) {
-                            val text = if (game.isImplemented()) game.name else "Coming Soon"
-                            Text(text)
-                        }
-                    }
+                GameCard(game = game, onClick = { onGameSelected(game) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameCard(game: GameType, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val thumbnail = remember(game) {
+        game.rawThumbnailRes()?.let { res ->
+            BitmapFactory.decodeResource(context.resources, res)?.asImageBitmap()
+        }
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("play_${game.name}")
+            .clickable(enabled = game.isImplemented()) { onClick() }
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(100.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                if (thumbnail != null) {
+                    Image(
+                        bitmap = thumbnail,
+                        contentDescription = game.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = game.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(
+                    text = game.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (!game.isImplemented()) {
+                    Text(
+                        text = "Coming Soon",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
     }
+}
+
+private fun GameType.rawThumbnailRes(): Int? = when (this) {
+    GameType.Memory -> R.raw.memory
+    GameType.SimonSays -> R.raw.simonsays
+    GameType.PerilousPath -> R.raw.perilous_path
+    GameType.Queens -> null
+    GameType.Zip -> null
+    GameType.Tango -> null
+    GameType.Math -> R.raw.math
+    GameType.CellCount -> null
 }
 
 @Composable
@@ -156,17 +223,28 @@ fun GameScreen(
     onHighScoreClick: () -> Unit,
     isShowingHighScore: Boolean
 ) {
+    BackHandler(onBack = onBack)
+
     val context = LocalContext.current
     val viewModel = remember(gameType, difficulty) {
         when (gameType) {
             GameType.Memory -> MemoryViewModel(context)
             GameType.SimonSays -> SimonSaysViewModel(context)
             GameType.PerilousPath -> PerilousPathViewModel(context)
+            GameType.Math -> MathViewModel(context)
+            GameType.CellCount -> CellCountViewModel(context)
             else -> TODO("Not implemented yet")
         }
     }
 
     val snapshot by viewModel.snapshot.collectAsState()
+    val elapsedSeconds by viewModel.elapsedTime.collectAsState()
+    val elapsedTime = viewModel.formatTime(elapsedSeconds)
+    val hasBuiltInResultScreen = viewModel is MathViewModel ||
+        viewModel is MemoryViewModel ||
+        viewModel is PerilousPathViewModel ||
+        viewModel is SimonSaysViewModel ||
+        viewModel is CellCountViewModel
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -219,7 +297,10 @@ fun GameScreen(
                         onPreviewFinished = viewModel::onMemoryPreviewFinished,
                         onFailureFinished = viewModel::onMemoryFailureFinished,
                         onEndRun = viewModel::endInfiniteRun,
-                        viewModel = viewModel
+                        score = viewModel.getClearedLevels(),
+                        elapsedTime = elapsedTime,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
                     )
                 } else if (viewModel is PerilousPathViewModel) {
                     PerilousPathBoard(
@@ -241,7 +322,33 @@ fun GameScreen(
                         onPreviewFinished = viewModel::onPerilousPreviewFinished,
                         onFailureFinished = viewModel::onPerilousFailureFinished,
                         onLevelClearFinished = viewModel::onPerilousLevelClearFinished,
-                        onEndRun = viewModel::endInfiniteRun
+                        onEndRun = viewModel::endInfiniteRun,
+                        score = viewModel.getClearedLevels(),
+                        elapsedTime = elapsedTime,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
+                    )
+                } else if (viewModel is MathViewModel) {
+                    MathBoard(
+                        boardState = snapshot.boardState,
+                        phase = viewModel.getPhase(),
+                        answerMode = viewModel.getAnswerMode(),
+                        prompt = viewModel.getPrompt(),
+                        statement = viewModel.getStatement(),
+                        config = viewModel.getConfig(),
+                        lives = viewModel.getLives(),
+                        correctCount = viewModel.getCorrectCount(),
+                        questionNumber = viewModel.getQuestionNumber(),
+                        statusText = viewModel.getStatusText(),
+                        elapsedTime = elapsedTime,
+                        thinkingMillis = viewModel.getThinkingMillis(),
+                        failureMillis = viewModel.getFailureMillis(),
+                        onStart = viewModel::startGame,
+                        onCellTap = viewModel::onCellTap,
+                        onTimeExpired = viewModel::onMathTimeExpired,
+                        onFailureFinished = viewModel::onMathFailureFinished,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
                     )
                 } else if (viewModel is SimonSaysViewModel) {
                     SimonSaysRoundBoard(
@@ -257,8 +364,44 @@ fun GameScreen(
                         statusText = viewModel.getSimonStatusText(),
                         onCellTap = viewModel::onCellTap,
                         onPlaybackTick = viewModel::onSimonPlaybackTick,
-                        onPlaybackFinished = viewModel::onSimonPlaybackFinished
+                        onPlaybackFinished = viewModel::onSimonPlaybackFinished,
+                        isFinished = viewModel.isGameFinished(),
+                        isSolved = snapshot.gameResult is GameResult.Solved,
+                        score = viewModel.getSimonRound(),
+                        elapsedTime = elapsedTime,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
 
+                    )
+                } else if (viewModel is CellCountViewModel) {
+                    val input by viewModel.input.collectAsState()
+                    CellCountBoard(
+                        boardState = snapshot.boardState,
+                        phase = viewModel.getPhase(),
+                        mode = viewModel.getMode(),
+                        round = viewModel.getCellCountRound(),
+                        maxRound = viewModel.getCellCountMaxRound(),
+                        hearts = viewModel.getCellCountHearts(),
+                        statusText = viewModel.getCellCountStatusText(),
+                        previewMillis = viewModel.getCellCountPreviewMillis(),
+                        failureMillis = viewModel.getCellCountFailureMillis(),
+                        input = input,
+                        revealedCount = viewModel.getRevealedCount(),
+                        correctSubmissions = viewModel.getCorrectSubmissions(),
+                        configSide = viewModel.getConfigSide(),
+                        configMaxTargets = viewModel.getConfigMaxTargets(),
+                        maxTargetsFor = viewModel::getMaxTargetsFor,
+                        onStart = viewModel::startGame,
+                        onDigit = viewModel::onDigitPressed,
+                        onBackspace = viewModel::onBackspacePressed,
+                        onSubmit = viewModel::onSubmitPressed,
+                        onPreviewFinished = viewModel::onCellCountPreviewFinished,
+                        onFailureFinished = viewModel::onCellCountFailureFinished,
+                        onEndRun = viewModel::endInfiniteRun,
+                        score = viewModel.getClearedLevels(),
+                        elapsedTime = elapsedTime,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
                     )
                 } else {
                     BoardGrid(
@@ -268,7 +411,7 @@ fun GameScreen(
                     )
                 }
 
-                if (snapshot.gameResult is GameResult.Solved) {
+                if (!hasBuiltInResultScreen && snapshot.gameResult is GameResult.Solved) {
                     Text(
                         text = "Solved!",
                         modifier = Modifier.testTag("solved_banner"),
@@ -278,13 +421,16 @@ fun GameScreen(
                 }
                 if (viewModel.isGameFinished()) {
                     viewModel.onGameFinished()
-                    Button(
-                        onClick = { viewModel.onPlayAgain() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("play_again_button")
-                    ) {
-                        Text("Play Again")
+                    // Games with their own end-of-run summary render the restart/menu actions.
+                    if (!hasBuiltInResultScreen) {
+                        Button(
+                            onClick = { viewModel.onPlayAgain() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("play_again_button")
+                        ) {
+                            Text("Play Again")
+                        }
                     }
                 }
             }
@@ -376,6 +522,8 @@ fun BoardGrid(
                                     GameType.Zip -> ZipBoardMapper.mapCellDisplay(cell)
                                     GameType.Tango -> TangoBoardMapper.mapCellDisplay(cell)
                                     GameType.PerilousPath -> ""
+                                    GameType.Math -> ""
+                                    GameType.CellCount -> ""
                                 }
                             )
                         }

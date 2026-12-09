@@ -238,6 +238,21 @@ class PerilousPathController(
         )
     }
 
+    fun endRun(current: GameSnapshot): GameSnapshot {
+        // End run is available in every live phase (including Failed/LevelClear), so any
+        // non-terminal phase ends the run. Setup and terminal phases are ignored.
+        if (phase == PerilousPhase.Setup ||
+            phase == PerilousPhase.GameOver ||
+            phase == PerilousPhase.Solved ||
+            phase == PerilousPhase.RunEnded
+        ) return current
+
+        phase = PerilousPhase.RunEnded
+        statusText = "Run ended."
+        // Change a snapshot field so the StateFlow emits and the result screen appears.
+        return current.copy(gameResult = GameResult.InvalidMove("Run ended"))
+    }
+
     override fun getElapsedTime(): Long = System.currentTimeMillis() - startTime
 
     override fun getHighScore(): HighScore {
@@ -281,7 +296,13 @@ class PerilousPathController(
         val side = engine.sideFor(config.mode, config.side, levelNumber)
         val bombs = engine.bombsFor(config.mode, config.side, config.bombs, levelNumber)
         val minDetour = engine.minDetourFor(config.mode, levelNumber)
-        return engine.generateLevel(side, bombs, minDetour, random)
+        val minSeparation = engine.minEndpointSeparationFor(
+            config.mode,
+            config.side,
+            config.bombs,
+            levelNumber
+        )
+        return engine.generateLevel(side, bombs, minDetour, random, minSeparation)
     }
 
     private fun areAdjacent(a: BoardCoordinate, b: BoardCoordinate): Boolean =

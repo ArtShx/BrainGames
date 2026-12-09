@@ -2,6 +2,8 @@ package com.example.braingames.games.factory
 
 import com.example.braingames.core.GameRuleEngine
 import com.example.braingames.core.GameType
+import com.example.braingames.games.cellcount.CellCountEngine
+import com.example.braingames.games.math.MathEngine
 import com.example.braingames.games.memory.MemoryEngine
 import com.example.braingames.games.perilous_path.PerilousPathEngine
 import com.example.braingames.games.queens.QueensEngine
@@ -18,6 +20,8 @@ object GameFactory {
             GameType.Memory -> MemoryEngine()
             GameType.SimonSays -> SimonSaysEngine()
             GameType.PerilousPath -> PerilousPathEngine()
+            GameType.Math -> MathEngine()
+            GameType.CellCount -> CellCountEngine()
         }
     }
 }
