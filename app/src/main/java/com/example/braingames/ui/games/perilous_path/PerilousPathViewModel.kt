@@ -80,6 +80,6 @@ class PerilousPathViewModel(
     fun getLevelClearMillis(): Long = controller.getLevelClearMillis()
     fun getFailureMillis(): Long = controller.getFailureMillis()
     fun getConfigSide(): Int = controller.getConfig()?.side ?: 4
-    fun getConfigBombs(): Int = controller.getConfig()?.bombs ?: 1
+    fun getConfigBombs(): Int = controller.getConfig()?.bombs ?: 4
     fun getMaxBombsFor(side: Int): Int = perilousEngine.maxBombsFor(side)
 }

@@ -296,7 +296,13 @@ class PerilousPathController(
         val side = engine.sideFor(config.mode, config.side, levelNumber)
         val bombs = engine.bombsFor(config.mode, config.side, config.bombs, levelNumber)
         val minDetour = engine.minDetourFor(config.mode, levelNumber)
-        return engine.generateLevel(side, bombs, minDetour, random)
+        val minSeparation = engine.minEndpointSeparationFor(
+            config.mode,
+            config.side,
+            config.bombs,
+            levelNumber
+        )
+        return engine.generateLevel(side, bombs, minDetour, random, minSeparation)
     }
 
     private fun areAdjacent(a: BoardCoordinate, b: BoardCoordinate): Boolean =

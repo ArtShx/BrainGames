@@ -62,7 +62,7 @@ Assumptions (all easy to change):
 | # | Assumption | Default |
 |---|------------|---------|
 | A1 | Movement is 4-directional (up/down/left/right), no diagonals | Required |
-| A2 | The two endpoints are chosen randomly by the game from non-bomb cells | Required |
+| A2 | The two endpoints are chosen randomly by the game from non-bomb cells, biased apart by a Mahalanobis separation target that scales with difficulty (§4.4) | Required |
 | A3 | Endpoints are **hidden during preview** and revealed only when play begins | Hidden in preview |
 | A4 | In `Fixed` mode the user selects grid size and bomb count once; the game then runs 10 levels with that configuration | 10 rounds |
 | A5 | Bomb cells are only checked when the path connects the two endpoints. A crossing path costs a life and generates a **fresh** level (new bombs/endpoints); the old layout is never reused or re-previewed | End-check + regenerate |
@@ -78,6 +78,7 @@ Assumptions (all easy to change):
 | A15 | `Endless` and `Infinite` have no round cap and can never reach `Solved`; `Endless` ends at 0 lives, `Infinite` only via End run | Unlimited |
 | A16 | Escalation levers, in order of use: bomb count (clamped by the 25% cap), grid side (max 8), required solution-path length (soft target), and preview time (floor 800 ms) | See §4.2 |
 | A17 | Lives stay at 3 in `Endless`; no healing and no extra lives. `Infinite` has no lives at all | 3 shared / none |
+| A18 | Endpoint placement prefers pairs whose **Mahalanobis distance** (relative to the uniform board-cell distribution) reaches a difficulty-scaled fraction of the board maximum (§4.4). If no pair can reach it, the farthest available pairs are used | Best-effort |
 
 Open questions to confirm before/while implementing are listed in section 14.
 
@@ -199,6 +200,7 @@ Level `r` is 1-based and counts levels **started** (a failed check does not adva
 | `side(r)` | `min(startSide + (r - 1) / 3, 8)` | +1 grid step every 3 levels, capped at 8 |
 | `bombs(r)` | `min(maxBombsFor(side(r)), startBombs + (r - 1))` | +1 bomb per level, clamped by the 25% cap |
 | `extra(r)` | `min((r - 1) / 2, 3)` | soft target: shortest solution must have at least `manhattan(start, end) + 1 + extra(r)` cells |
+| `sep(r)` | `0.20 + 0.65 * (rating(r) - 1) / 99` | fraction of the maximum Mahalanobis endpoint distance (§4.4); rises with the run's rating |
 | `previewMillis(r)` | `max(800, 2000 - 150 * (r - 1))` | shrinking memory window, floor 800 ms |
 
 - All divisions in the table are integer (floor) divisions.
@@ -265,15 +267,52 @@ before weighting.
 - The rating is a difficulty descriptor for balancing and display. It is **not** the
   leaderboard score, which stays `clearedLevels` (§10).
 
+### 4.4 Endpoint separation (Mahalanobis)
+
+Endpoint placement treats the board's cells as a 2-D uniform distribution and measures how far
+apart the two endpoints are in its standard deviations, so the same target means the same
+relative separation on every grid size.
+
+- Rows and columns are independent and uniform over `0..side-1`, with per-axis variance
+  `σ² = (side² - 1) / 12`. The covariance is therefore `Σ = σ²·I`.
+- `D_M(a, b) = sqrt((Δrow² + Δcol²) / σ²)` — Euclidean separation divided by `σ`. Because `Σ` is
+  isotropic, this is the Mahalanobis distance of the pair under the board distribution.
+- The maximum is the opposite-corner distance `D_Mmax = D_M((0,0),(side-1,side-1))`.
+- The difficulty target is the normalized ratio `ρ = sep(r)` (§4.2) of `D_Mmax`. `Fixed` uses
+  `rating(r)` constant across its 10 levels, so its target is constant per Setup.
+
+The engine exposes:
+
+```kotlin
+fun mahalanobisDistance(side: Int, a: BoardCoordinate, b: BoardCoordinate): Double
+fun maxMahalanobisDistance(side: Int): Double
+fun minEndpointSeparationFor(
+    mode: PerilousMode, startSide: Int, startBombs: Int, level: Int
+): Double  // ρ target for that level
+```
+
+The target is a **generation preference**, not a hard invariant: it is always subject to the
+`manhattanDistance >= 2` floor and the connectivity check (§5.2).
+
 ---
 
 ## 5. Level Generation
 
-`PerilousPathEngine.generateLevel(side, bombCount, minDetour: Int = 0, random): PerilousLevel`
+```kotlin
+fun generateLevel(
+    side: Int,
+    bombCount: Int,
+    minDetour: Int = 0,
+    random: Random = Random.Default,
+    minSeparationRatio: Double = 0.0
+): PerilousLevel
+```
 
 `minDetour` is `0` in `Fixed` mode (any solvable path is acceptable) and `extra(r)` from §4.2 in
 `Endless` / `Infinite` mode. It is expressed relative to the candidate's own endpoints, so it can be fixed
-before `start`/`end` are chosen.
+before `start`/`end` are chosen. `minSeparationRatio` is `sep(r)` from §4.2/§4.4; the controller
+computes it with `minEndpointSeparationFor(...)`. The default `0.0` reproduces the pre-separation
+behavior for direct engine use and tests.
 
 ### 5.1 Data
 
@@ -305,6 +344,14 @@ Soft criterion (only when `minDetour > 0`):
    contains at least `manhattanDistance(start, end) + 1 + minDetour` cells. → *Endless levels
    force longer detours, so the player must evade more bombs.*
 
+Endpoint separation preference (always applied, §4.4):
+
+4. **Endpoint spread:** `start`/`end` are sampled from pairs whose Mahalanobis distance reaches
+   `sep(r) · D_Mmax`. → *Harder levels put S and E further apart, forcing longer, bomb-exposing
+   routes.* This is a sampling preference rather than an accept/reject test: if no pair reaches
+   the target for the current board, the generator samples from every Manhattan-valid pair, and
+   when at least one pair reaches it every returned level uses such a pair.
+
 A candidate failing a hard criterion is always discarded and regenerated. A candidate failing
 the soft criterion is discarded while attempts remain; if no candidate satisfies it within the
 attempt budget, the generator returns a level that satisfies every hard criterion and drops only
@@ -313,10 +360,11 @@ the length target. The length target never makes generation fail.
 ### 5.3 Algorithm (guarantees a solvable, non-trivial level)
 
 1. Validate: `side >= 2`, `bombCount in 1..maxBombsFor(side)`, and enough non-bomb cells.
-2. Up to `MAX_ATTEMPTS = 100`:
-   - Pick `start` uniformly from all cells.
-   - Pick `end` uniformly from all cells except `start`.
-   - If `manhattanDistance(start, end) < 2`, discard and retry.
+2. Build the endpoint pool once: all unordered cell pairs with `manhattanDistance >= 2` whose
+   `D_M` reaches `minSeparationRatio · D_Mmax`. If the pool is empty (target too high for the
+   board), use every Manhattan-valid pair instead.
+3. Up to `MAX_ATTEMPTS = 100`:
+   - Pick `(start, end)` uniformly from the endpoint pool.
    - Shuffle all cells except `start` and `end`, take `bombCount` as `bombs`.
    - Run BFS from `start` to `end` over non-bomb, orthogonally adjacent cells.
    - Reject if no path exists (connectivity check).
@@ -324,13 +372,12 @@ the length target. The length target never makes generation fail.
    - If `minDetour > 0`, compute the shortest path length in cells; accept only when it is
      `>= manhattanDistance(start, end) + 1 + minDetour`. Otherwise remember the candidate with
      the longest shortest path seen so far and keep sampling.
-3. Soft-target fallback: if the attempt budget is exhausted and at least one hard-valid
+4. Soft-target fallback: if the attempt budget is exhausted and at least one hard-valid
    candidate was seen, return the remembered longest-path candidate. This keeps every hard
    invariant and only relaxes the length target.
-4. Hard fallback (always terminates, still exact bomb count; also used when step 2 never
+5. Hard fallback (always terminates, still exact bomb count; also used when step 3 never
    produced a hard-valid candidate):
-   - Pick random distinct `start`/`end` with `manhattanDistance >= 2` (retry until satisfied;
-     guaranteed to exist for `side >= 2`).
+   - Pick `(start, end)` uniformly from the endpoint pool.
    - Lock an L-shaped Manhattan corridor between them (`row` first, then `column`).
    - Place `bombCount` bombs on cells outside the corridor and outside endpoints.
    - Return; the corridor guarantees connectivity, and separation was enforced before locking.
@@ -360,6 +407,9 @@ Adversarial seeds must be deterministic: tests inject `Random(seed)`.
 - The length target is best-effort, not an invariant: a returned level may have a shortest path
   shorter than `manhattan + 1 + minDetour`, but it must still be solvable. This keeps `Endless`
   generation terminating and fair at any level.
+- The Mahalanobis separation target is likewise best-effort: whenever at least one endpoint pair
+  reaches it, the returned level uses such a pair; otherwise it uses the Manhattan-valid pair
+  pool. It never overrides a hard invariant and never makes generation fail.
 
 ---
 
@@ -779,7 +829,7 @@ phases are silent.
 
 | File | Change |
 |------|--------|
-| `games/perilous_path/PerilousPathEngine.kt` | Replace the Simon copy. Add `PerilousLevel`, `PerilousPhase`, `PerilousMode`, level generation with optional `minDetour`, shortest-path BFS, separation check, escalation helpers (`sideFor`, `bombsFor`, `minDetourFor`, `previewMillisFor`), `difficultyRating`, `createBoard`, timings, caps. |
+| `games/perilous_path/PerilousPathEngine.kt` | Replace the Simon copy. Add `PerilousLevel`, `PerilousPhase`, `PerilousMode`, level generation with optional `minDetour` and Mahalanobis endpoint separation, shortest-path BFS, Manhattan separation check, escalation helpers (`sideFor`, `bombsFor`, `minDetourFor`, `minEndpointSeparationFor`, `previewMillisFor`), `mahalanobisDistance`/`maxMahalanobisDistance`, `difficultyRating`, `createBoard`, timings, caps. |
 | `games/perilous_path/PerilousPathController.kt` | Implement the state machine and `GameController`, including `Fixed` / `Endless` / `Infinite` progression and the mode/config getters. |
 | `ui/games/perilous_path/PerilousPathViewModel.kt` | Use `PerilousPathEngine`/`PerilousPathController` (currently wrongly wired to Memory); start in Setup; expose `startGame(mode, side, bombs)`, `onPreviewFinished`, `onLevelClearFinished`, `getPreviewMillis`, phase/config getters; drive the timer. |
 | `games/perilous_path/PerilousPathBoard.kt` | Add Setup UI with the mode selector, preview/play rendering, per-level preview `LaunchedEffect`, mode-aware header, colors, tags. |
@@ -871,6 +921,12 @@ JVM unit tests (`app/src/test`), deterministic via injected `Random(seed)`:
     (`max(clearedLevels, round)`).
 29. `Infinite`: **End run** saves the score, stops the timer, and shows the result screen
     (ViewModel-level flow; covered by the UI checks below rather than a controller unit test).
+30. `mahalanobisDistance` matches `sqrt((Δrow² + Δcol²) / ((side² - 1) / 12))`, and
+    `maxMahalanobisDistance` equals the opposite-corner distance.
+31. `minEndpointSeparationFor` is non-decreasing in level and stays within `[0.20, 0.85]`.
+32. `generateLevel(minSeparationRatio = 0.85)` (sides 4..8, many seeds) always returns a pair with
+    `D_M >= 0.85 · D_Mmax` and still honours every hard invariant; the default ratio `0.0`
+    preserves the existing generation tests.
 
 ### UI (optional instrumentation)
 
@@ -925,8 +981,9 @@ Still to confirm:
 - Setup allows choosing `Fixed`, `Endless`, or `Infinite`, plus the starting side and bomb count
   within the documented caps.
 - Every generated level is solvable (BFS-verified) and the two endpoints are never adjacent
-  (Manhattan distance >= 2). The escalating length target is applied when possible and never
-  breaks these hard invariants.
+  (Manhattan distance >= 2). Endpoints are preferentially placed as far apart as the difficulty's
+  Mahalanobis target allows (§4.4). The escalating separation and length targets are applied when
+  possible and never break these hard invariants.
 - `Fixed` keeps its configuration for 10 levels; `Endless` and `Infinite` escalate side, bombs,
   required path length, and preview time on each **cleared** level per §4.2, and never escalate
   on a failed check. `Infinite` additionally drops `round` by one on a bomb, floored at 1.

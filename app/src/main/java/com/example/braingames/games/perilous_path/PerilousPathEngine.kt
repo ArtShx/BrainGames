@@ -10,6 +10,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 enum class PerilousPhase {
@@ -46,7 +47,7 @@ class PerilousPathEngine : GameRuleEngine {
     val levelClearMillis: Long = 1_000L
     val failureMillis: Long = 1_500L
 
-    fun maxBombsFor(side: Int): Int = max(1, side * side / 4)
+    fun maxBombsFor(side: Int): Int = side * side / 2
 
     fun sideFor(mode: PerilousMode, startSide: Int, level: Int): Int =
         if (mode == PerilousMode.Fixed) {
@@ -96,11 +97,26 @@ class PerilousPathEngine : GameRuleEngine {
             .coerceIn(1, 100)
     }
 
+    // Required endpoint separation as a fraction of the board's maximum Mahalanobis distance.
+    // Derived from the same 1..100 rating, so it rises with level in Endless/Infinite and stays
+    // constant for a Fixed Setup.
+    fun minEndpointSeparationFor(
+        mode: PerilousMode,
+        startSide: Int,
+        startBombs: Int,
+        level: Int
+    ): Double {
+        val rating = difficultyRating(mode, startSide, startBombs, level)
+        return SEPARATION_RATIO_MIN +
+            (SEPARATION_RATIO_MAX - SEPARATION_RATIO_MIN) * (rating - 1) / 99.0
+    }
+
     fun generateLevel(
         side: Int,
         bombCount: Int,
         minDetour: Int = 0,
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        minSeparationRatio: Double = 0.0
     ): PerilousLevel {
         require(side >= 2) { "side must be >= 2" }
         require(bombCount in 1..maxBombsFor(side)) {
@@ -110,14 +126,12 @@ class PerilousPathEngine : GameRuleEngine {
         require(minDetour >= 0) { "minDetour must be >= 0" }
 
         val allCells = allCells(side)
+        val endpointPairs = endpointPairs(side, minSeparationRatio)
         var best: PerilousLevel? = null
         var bestLength = -1
 
         repeat(MAX_ATTEMPTS) {
-            val start = allCells[random.nextInt(allCells.size)]
-            val end = allCells[random.nextInt(allCells.size)]
-            if (start == end) return@repeat
-            if (manhattanDistance(start, end) < 2) return@repeat
+            val (start, end) = endpointPairs[random.nextInt(endpointPairs.size)]
 
             val bombs = allCells
                 .filter { it != start && it != end }
@@ -136,7 +150,31 @@ class PerilousPathEngine : GameRuleEngine {
             }
         }
 
-        return best ?: fallbackLevel(side, bombCount, allCells, random)
+        return best ?: fallbackLevel(side, bombCount, allCells, endpointPairs, random)
+    }
+
+    // Endpoint pairs that satisfy the Manhattan separation invariant and, when possible, the
+    // difficulty's Mahalanobis separation target. If no pair reaches the target (small board),
+    // every Manhattan-valid pair is returned as a best-effort fallback.
+    private fun endpointPairs(
+        side: Int,
+        minSeparationRatio: Double
+    ): List<Pair<BoardCoordinate, BoardCoordinate>> {
+        val cells = allCells(side)
+        val threshold = minSeparationRatio * maxMahalanobisDistance(side)
+        val valid = mutableListOf<Pair<BoardCoordinate, BoardCoordinate>>()
+        val separated = mutableListOf<Pair<BoardCoordinate, BoardCoordinate>>()
+        for (i in cells.indices) {
+            for (j in i + 1 until cells.size) {
+                val start = cells[i]
+                val end = cells[j]
+                if (manhattanDistance(start, end) < 2) continue
+                val pair = start to end
+                valid.add(pair)
+                if (mahalanobisDistance(side, start, end) >= threshold) separated.add(pair)
+            }
+        }
+        return separated.ifEmpty { valid }
     }
 
     fun hasPath(
@@ -210,14 +248,10 @@ class PerilousPathEngine : GameRuleEngine {
         side: Int,
         bombCount: Int,
         allCells: List<BoardCoordinate>,
+        endpointPairs: List<Pair<BoardCoordinate, BoardCoordinate>>,
         random: Random
     ): PerilousLevel {
-        var start: BoardCoordinate
-        var end: BoardCoordinate
-        do {
-            start = allCells[random.nextInt(allCells.size)]
-            end = allCells[random.nextInt(allCells.size)]
-        } while (start == end || manhattanDistance(start, end) < 2)
+        val (start, end) = endpointPairs[random.nextInt(endpointPairs.size)]
 
         // Lock an L-shaped Manhattan corridor so connectivity is guaranteed.
         val corridor = mutableSetOf<BoardCoordinate>()
@@ -266,12 +300,27 @@ class PerilousPathEngine : GameRuleEngine {
     fun manhattanDistance(a: BoardCoordinate, b: BoardCoordinate): Int =
         abs(a.row - b.row) + abs(a.col - b.col)
 
+    // Distance between two cells under the uniform distribution of board cells. With independent
+    // rows/columns of variance (side^2 - 1) / 12, the Mahalanobis distance reduces to the
+    // Euclidean separation divided by that per-axis standard deviation.
+    fun mahalanobisDistance(side: Int, a: BoardCoordinate, b: BoardCoordinate): Double {
+        val variance = (side * side - 1) / 12.0
+        val dRow = (a.row - b.row).toDouble()
+        val dCol = (a.col - b.col).toDouble()
+        return sqrt((dRow * dRow + dCol * dCol) / variance)
+    }
+
+    fun maxMahalanobisDistance(side: Int): Double =
+        mahalanobisDistance(side, BoardCoordinate(0, 0), BoardCoordinate(side - 1, side - 1))
+
     private companion object {
         const val MAX_ATTEMPTS = 100
         const val MAX_SIDE = 8
         const val MAX_DETOUR = 3
         const val MIN_PREVIEW_MILLIS = 800L
         const val PREVIEW_DECREASE_MILLIS = 150L
+        const val SEPARATION_RATIO_MIN = 0.20
+        const val SEPARATION_RATIO_MAX = 0.85
         const val RATING_MIN_SIDE = 4
         const val RATING_WEIGHT_SIZE = 20.0
         const val RATING_WEIGHT_BOMBS = 40.0
