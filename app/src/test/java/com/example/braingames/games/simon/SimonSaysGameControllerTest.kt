@@ -1,14 +1,11 @@
 package com.example.braingames.games.simon
 
 import com.example.braingames.core.BoardCoordinate
-import com.example.braingames.core.BoardState
-import com.example.braingames.core.Difficulty
 import com.example.braingames.core.GameResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 class SimonSaysGameControllerTest {
 
@@ -21,12 +18,9 @@ class SimonSaysGameControllerTest {
         return BoardCoordinate(0, 0)
     }
 
-    private fun dotCount(board: BoardState): Int =
-        board.cells.flatten().count { it.value == "●" }
-
     @Test
     fun correct_full_sequence_advances_length_and_starts_playback() {
-        val c = SimonSaysGameController(SimonSaysEngine(), Difficulty.Easy, Random(123L))
+        val c = SimonSaysGameController(SimonSaysEngine())
         var snap = c.reset()
         assertEquals(1, c.getRound())
         assertTrue(c.isPlaybackActive())
@@ -42,7 +36,7 @@ class SimonSaysGameControllerTest {
 
     @Test
     fun wrong_tap_costs_heart_and_restarts_playback_same_length() {
-        val c = SimonSaysGameController(SimonSaysEngine(), Difficulty.Easy, Random(123L))
+        val c = SimonSaysGameController(SimonSaysEngine())
         var snap = c.reset()
         snap = c.onPlaybackFinished(snap)
         val lenBefore = c.getRound()
@@ -58,7 +52,7 @@ class SimonSaysGameControllerTest {
 
     @Test
     fun out_of_hearts_sets_game_over() {
-        val c = SimonSaysGameController(SimonSaysEngine(), Difficulty.Easy, Random(123L))
+        val c = SimonSaysGameController(SimonSaysEngine())
         var snap = c.reset()
         snap = c.onPlaybackFinished(snap)
         val side = 3
@@ -76,19 +70,21 @@ class SimonSaysGameControllerTest {
     @Test
     fun autoplay_reaches_solved_at_max_length() {
         val engine = SimonSaysEngine()
-        val c = SimonSaysGameController(engine, Difficulty.Easy, Random(99L))
+        val c = SimonSaysGameController(engine)
         var snap = c.reset()
         var steps = 0
+        var inputIndex = 0
         while (snap.gameResult !is GameResult.Solved && !c.isGameOver() && steps < 3000) {
             steps++
             if (c.isPlaybackActive()) {
                 snap = c.onPlaybackFinished(snap)
+                inputIndex = 0
                 continue
             }
             val seq = c.getSequence()
-            val idx = dotCount(snap.boardState)
-            assertTrue(idx < seq.size)
-            snap = c.onCellTap(snap, seq[idx].row, seq[idx].col)
+            assertTrue(inputIndex < seq.size)
+            snap = c.onCellTap(snap, seq[inputIndex].row, seq[inputIndex].col)
+            inputIndex++
         }
         assertTrue(snap.gameResult is GameResult.Solved)
         assertEquals(engine.maxRound, c.getRound())
@@ -96,7 +92,7 @@ class SimonSaysGameControllerTest {
 
     @Test
     fun playback_tick_highlights_without_advancing_input() {
-        val c = SimonSaysGameController(SimonSaysEngine(), Difficulty.Easy, Random(7L))
+        val c = SimonSaysGameController(SimonSaysEngine())
         var snap = c.reset()
         assertTrue(c.isPlaybackActive())
         snap = c.onPlaybackTick(snap, 0)
@@ -108,7 +104,7 @@ class SimonSaysGameControllerTest {
 
     @Test
     fun playback_finished_allows_input() {
-        val c = SimonSaysGameController(SimonSaysEngine(), Difficulty.Easy, Random(7L))
+        val c = SimonSaysGameController(SimonSaysEngine())
         var snap = c.reset()
         snap = c.onPlaybackFinished(snap)
         assertFalse(c.isPlaybackActive())

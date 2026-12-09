@@ -55,6 +55,7 @@ import com.example.braingames.core.BoardState
 import com.example.braingames.core.Difficulty
 import com.example.braingames.core.GameResult
 import com.example.braingames.core.GameType
+import com.example.braingames.games.cellcount.CellCountBoard
 import com.example.braingames.games.math.MathBoard
 import com.example.braingames.games.memory.MemoryBoardMapper
 import com.example.braingames.games.memory.MemoryRoundBoard
@@ -63,6 +64,7 @@ import com.example.braingames.games.simon.SimonSaysRoundBoard
 import com.example.braingames.games.queens.QueensBoardMapper
 import com.example.braingames.games.tango.TangoBoardMapper
 import com.example.braingames.games.zip.ZipBoardMapper
+import com.example.braingames.ui.games.cellcount.CellCountViewModel
 import com.example.braingames.ui.games.math.MathViewModel
 import com.example.braingames.ui.games.memory.MemoryViewModel
 import com.example.braingames.ui.games.perilous_path.PerilousPathViewModel
@@ -210,6 +212,7 @@ private fun GameType.rawThumbnailRes(): Int? = when (this) {
     GameType.Zip -> null
     GameType.Tango -> null
     GameType.Math -> R.raw.math
+    GameType.CellCount -> null
 }
 
 @Composable
@@ -229,6 +232,7 @@ fun GameScreen(
             GameType.SimonSays -> SimonSaysViewModel(context)
             GameType.PerilousPath -> PerilousPathViewModel(context)
             GameType.Math -> MathViewModel(context)
+            GameType.CellCount -> CellCountViewModel(context)
             else -> TODO("Not implemented yet")
         }
     }
@@ -239,7 +243,8 @@ fun GameScreen(
     val hasBuiltInResultScreen = viewModel is MathViewModel ||
         viewModel is MemoryViewModel ||
         viewModel is PerilousPathViewModel ||
-        viewModel is SimonSaysViewModel
+        viewModel is SimonSaysViewModel ||
+        viewModel is CellCountViewModel
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -368,6 +373,36 @@ fun GameScreen(
                         onMenu = onBack
 
                     )
+                } else if (viewModel is CellCountViewModel) {
+                    val input by viewModel.input.collectAsState()
+                    CellCountBoard(
+                        boardState = snapshot.boardState,
+                        phase = viewModel.getPhase(),
+                        mode = viewModel.getMode(),
+                        round = viewModel.getCellCountRound(),
+                        maxRound = viewModel.getCellCountMaxRound(),
+                        hearts = viewModel.getCellCountHearts(),
+                        statusText = viewModel.getCellCountStatusText(),
+                        previewMillis = viewModel.getCellCountPreviewMillis(),
+                        failureMillis = viewModel.getCellCountFailureMillis(),
+                        input = input,
+                        revealedCount = viewModel.getRevealedCount(),
+                        correctSubmissions = viewModel.getCorrectSubmissions(),
+                        configSide = viewModel.getConfigSide(),
+                        configMaxTargets = viewModel.getConfigMaxTargets(),
+                        maxTargetsFor = viewModel::getMaxTargetsFor,
+                        onStart = viewModel::startGame,
+                        onDigit = viewModel::onDigitPressed,
+                        onBackspace = viewModel::onBackspacePressed,
+                        onSubmit = viewModel::onSubmitPressed,
+                        onPreviewFinished = viewModel::onCellCountPreviewFinished,
+                        onFailureFinished = viewModel::onCellCountFailureFinished,
+                        onEndRun = viewModel::endInfiniteRun,
+                        score = viewModel.getClearedLevels(),
+                        elapsedTime = elapsedTime,
+                        onRestart = viewModel::onReset,
+                        onMenu = onBack
+                    )
                 } else {
                     BoardGrid(
                         boardState = snapshot.boardState,
@@ -488,6 +523,7 @@ fun BoardGrid(
                                     GameType.Tango -> TangoBoardMapper.mapCellDisplay(cell)
                                     GameType.PerilousPath -> ""
                                     GameType.Math -> ""
+                                    GameType.CellCount -> ""
                                 }
                             )
                         }

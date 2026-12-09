@@ -2,6 +2,8 @@ package com.example.braingames.games.factory
 
 import com.example.braingames.core.GameRuleEngine
 import com.example.braingames.core.GameType
+import com.example.braingames.games.cellcount.CellCountController
+import com.example.braingames.games.cellcount.CellCountEngine
 import com.example.braingames.games.interfaces.GameController
 import com.example.braingames.games.math.MathController
 import com.example.braingames.games.math.MathEngine
@@ -23,6 +25,7 @@ object ControllerFactory {
             GameType.SimonSays -> SimonSaysGameController(engine as SimonSaysEngine)
             GameType.PerilousPath -> PerilousPathController(engine as PerilousPathEngine)
             GameType.Math -> MathController(engine as MathEngine)
+            GameType.CellCount -> CellCountController(engine as CellCountEngine)
             else -> TODO("Implement other games")
         }
     }
